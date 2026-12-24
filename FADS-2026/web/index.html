@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>FADS 2026 – Form 1 Stock Report</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="page-header">
+    <div>
+      <p class="eyebrow">FOREIGN ASSETS &amp; INCOME TAX WORKING TOOL</p>
+      <h1>FADS 2026 – Form 1 Stock Report</h1>
+      <p>31 March 2026 • Uses the existing source folders and original valuation logic.</p>
+    </div>
+    <span class="badge"><span></span> Local data • no network feeds</span>
+  </header>
+
+  <main>
+    <div class="top-grid">
+      <section class="card" aria-labelledby="holder-title">
+        <h2 id="holder-title"><span>1</span> Reporting period &amp; holder</h2>
+        <div class="modes" role="group" aria-label="Report mode">
+          <label><input type="radio" name="mode" value="original" checked> Original supplied report</label>
+          <label><input type="radio" name="mode" value="client"> Another client / selected inputs</label>
+        </div>
+        <div class="field"><label for="holder">Full holder name</label><input id="holder" type="text" autocomplete="off" placeholder="Enter the full client name" readonly></div>
+        <div class="field"><label for="source">Source folder</label><div class="input-action"><input id="source" type="text" value="source" aria-describedby="source-hint" disabled><button id="reload-source" class="secondary" type="button" disabled>Reload source</button></div></div>
+        <div class="field"><label for="output">Output Excel file</label><div class="input-action"><input id="output" type="text" placeholder="FADS_2026_Form_1_Stock_Report.xlsx" aria-describedby="output-hint"><button id="reset-output" class="secondary" type="button" title="Restore the suggested filename">Reset</button></div></div>
+        <p id="source-hint" class="hint">Original mode uses supplied source files. Select Another client to edit files or holder.</p>
+        <p id="output-hint" class="hint">The original workbook is preserved. The GUI writes a separate file; download it after generation.</p>
+      </section>
+
+      <section class="card" aria-labelledby="market-title">
+        <h2 id="market-title"><span>2</span> Stock and exchange-rate sources</h2>
+        <p class="hint intro">Bundled workbooks are loaded automatically; overrides are optional. Stock uses average low/high. RBI is for FADS; SBI is historical only.</p>
+        <div class="field"><label for="market-stock">Stock / market-data workbook</label><div class="input-action"><input id="market-stock" type="text" readonly><button class="secondary market-upload" data-market="stock" type="button" disabled>Browse</button></div></div>
+        <div class="field"><label for="market-rbi">RBI USD reference workbook</label><div class="input-action"><input id="market-rbi" type="text" readonly><button class="secondary market-upload" data-market="rbi" type="button" disabled>Browse</button></div></div>
+        <div class="field"><label for="market-sbi">SBI TT BUY workbook (historical)</label><div class="input-action"><input id="market-sbi" type="text" readonly><button class="secondary market-upload" data-market="sbi" type="button" disabled>Browse</button></div></div>
+        <div class="market-footer"><button id="reset-market" class="secondary" type="button" disabled>Reset to bundled market files</button><span>Default RBI: <strong>30-Mar-2026 • ₹94.6543</strong></span></div>
+        <input id="market-picker" type="file" accept=".xlsx,.xlsm,.csv" hidden>
+      </section>
+    </div>
+
+    <div class="middle-grid">
+      <section class="card" aria-labelledby="mapping-title">
+        <h2 id="mapping-title"><span>3</span> Choose source worksheets</h2>
+        <p class="hint intro">Tickers are discovered from broker files. A matching stock sheet is selected automatically; for a custom workbook, choose its sheet. Blank means auto (flat ticker rows or bundled sheets).</p>
+        <div class="table-wrap mapping-wrap"><table id="mapping-table"><thead><tr><th scope="col">Symbol</th><th scope="col">Price history sheet</th></tr></thead><tbody id="mapping-body"><tr><td colspan="2" class="empty">Loading ticker mappings…</td></tr></tbody></table></div>
+        <button id="refresh-mapping" class="secondary" type="button" disabled>Refresh ticker mappings</button>
+      </section>
+
+      <section class="card" aria-labelledby="files-title">
+        <h2 id="files-title"><span>4</span> Transaction &amp; statement files</h2>
+        <p class="hint intro">Existing files are preloaded; no renaming or reorganization is required. Select Another client to add or remove files. Prior and statements are optional.</p>
+        <div id="tabs" class="tabs" role="tablist" aria-label="Source file types"></div>
+        <div id="file-panel" class="file-panel" role="tabpanel" tabindex="0">
+          <p id="tab-description" class="tab-description"></p>
+          <div class="file-actions"><button id="add-files" class="secondary" type="button" disabled>Add files</button><button id="remove-files" class="secondary" type="button" disabled>Remove selected</button><span id="selected-count" class="hint" aria-live="polite"></span></div>
+          <div class="table-wrap files-wrap"><table><thead><tr><th scope="col" class="check"><input id="select-all" type="checkbox" aria-label="Select all files" disabled></th><th scope="col">Selected file</th><th scope="col">Folder / relative path</th></tr></thead><tbody id="files-body"><tr><td colspan="3" class="empty">Loading source files…</td></tr></tbody></table></div>
+        </div>
+        <input id="file-picker" type="file" multiple hidden>
+      </section>
+    </div>
+
+    <section id="result" class="card result" aria-labelledby="result-title" hidden>
+      <div><h2 id="result-title"><span>✓</span> Workbook generated</h2><p id="result-text"></p></div>
+      <a id="download" class="primary download" href="#" hidden>Download Excel workbook</a>
+      <details id="warnings" hidden><summary>Input warnings / review items</summary><ul id="warning-list"></ul></details>
+    </section>
+
+    <p class="disclaimer"><strong>Important:</strong> Calculation working paper only. Review source completeness, residential status, cost basis and applicable FADS rules with a qualified tax professional before filing.</p>
+  </main>
+
+  <footer class="actionbar"><div class="action-inner"><p id="status" role="status" aria-live="polite">Loading existing sources…</p><button id="generate" class="primary" type="button" disabled>Generate new Excel working file</button></div></footer>
+  <noscript><p class="noscript">JavaScript is required for the browser interface. The desktop launcher is also available.</p></noscript>
+</body>
+</html>

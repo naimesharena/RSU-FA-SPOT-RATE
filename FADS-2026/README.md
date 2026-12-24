@@ -32,6 +32,27 @@ python -m unittest discover -s FADS-2026/tests
 
 The generator reads `source/` first and can recover missing originals from the supplied root ZIP archives. No network is needed to regenerate once the source files are present. The workbook includes cached formula results and is configured to recalculate in Excel.
 
+## GUI (Tkinter desktop and optional browser)
+
+From the repository root, install the requirements above and launch the desktop GUI:
+
+```bash
+python run_app.py
+# Equivalent:
+python FADS-2026/run_app.py
+python FADS-2026/build_report.py --gui
+```
+
+On Windows, `py run_app.py` also works. Tkinter is normally included with Windows/macOS Python; on Debian/Ubuntu, install `python3-tk` if Python reports that Tkinter is missing. If Tkinter or a graphical display is unavailable, the launcher automatically falls back to the browser GUI and prints its URL. No extra Python package is required for the browser interface:
+
+```bash
+python run_app.py --web
+# Headless / remote preview: bind explicitly and do not open a local browser
+python run_app.py --web --host 0.0.0.0 --port 8000 --no-browser
+```
+
+The interface follows the original GUI: a pinned **Generate new Excel working file** action, ticker-to-stock-sheet mapping, and separate **G&L Sales**, **ByStatus Holdings**, **PDF Statements** and **Prior workbook** tabs (plus **Other / lots**). Existing broker, prior and market files are preloaded; no renaming or folder restructuring is required. The default **Original supplied report** mode reproduces the original holder and calculation into `FADS_2026_Form_1_Stock_Report_original.xlsx`, leaving the committed original workbook untouched. Select **Another client / selected inputs** to enter a holder and add/remove files, browse a source folder or override stock/RBI/SBI workbooks. Matching ticker sheets are selected automatically; custom worksheet names can be mapped manually. The output field can be changed before generation; the browser also provides a download link. The desktop GUI can save anywhere; the browser saves inside `FADS-2026/` and accepts local uploads.
+
 ## Use the same folders for another client
 
 **No folder or filename changes are required.** Keep the existing layout and place the client’s E*TRADE workbooks and PDFs in the same folders used by the original report:

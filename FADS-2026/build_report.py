@@ -878,6 +878,8 @@ def build_report(output):
 
 def main():
     parser = argparse.ArgumentParser(description="Build the original FADS 2026 report, or a separate report for another client.")
+    parser.add_argument("--gui", action="store_true", help="Open the Tkinter GUI (same as run_app.py)")
+    parser.add_argument("--web", action="store_true", help="Open the optional browser GUI (same as run_app.py --web)")
     parser.add_argument("--output", type=Path, help="Output Excel workbook (original default: FADS_2026_Form_1_Stock_Report.xlsx)")
     parser.add_argument("--client", help="Client name for output; uses existing source/ unless a matching clients/<slug>/ folder exists")
     parser.add_argument("--source", "--use-source", dest="use_source", action="store_true", help="Read the existing FADS-2026/source/{broker,previous,market} layout; no client folders are required")
@@ -887,6 +889,11 @@ def main():
     parser.add_argument("--market-dir", type=Path, help="Optional market override folder; missing files/tickers fall back to bundled source/market/")
     parser.add_argument("--init-client", metavar="NAME", help="Create FADS-2026/clients/<slug>/ with input/output folders and a client.json template")
     args = parser.parse_args()
+    if args.gui or args.web:
+        if args.gui and args.web:
+            parser.error("Choose either --gui or --web, not both.")
+        from run_app import main as gui_main
+        raise SystemExit(gui_main(["--web"] if args.web else []))
     if args.init_client:
         from client_inputs import initialize_client
         try:

@@ -156,6 +156,11 @@ class Client:
     broker: list = dataclass_field(default_factory=list)
     statements: list = dataclass_field(default_factory=list)
     previous: list = dataclass_field(default_factory=list)
+    selected_broker: list | None = None
+    selected_statements: list | None = None
+    selected_previous: list | None = None
+    selected_market: dict | None = None
+    stock_sheets: dict | None = None
 
     def warn(self, message):
         if message not in self.warnings:
@@ -275,6 +280,24 @@ def discover(client):
     broker_folder = root / "broker"
     previous_folder = root / "previous"
     statements_folder = root / "statements"
+    def explicit(values, role, allowed):
+        result = []
+        for value in values or []:
+            path = Path(value).expanduser().resolve()
+            if not path.is_file():
+                raise InputError(f"Selected {role} file does not exist: {path}")
+            if path.suffix.lower() not in allowed:
+                raise InputError(f"Unsupported {role} file: {path.name}. Expected {', '.join(sorted(allowed))}.")
+            if path not in result:
+                result.append(path)
+                client.add_source(path, role, "Explicitly selected in the GUI")
+        return result
+    if client.selected_broker is not None:
+        client.broker = explicit(client.selected_broker, "Broker data", {".xlsx", ".xlsm", ".csv"})
+    if client.selected_statements is not None:
+        client.statements = explicit(client.selected_statements, "Broker statement (optional)", {".pdf", ".xlsx", ".xlsm", ".csv"})
+    if client.selected_previous is not None:
+        client.previous = explicit(client.selected_previous, "Prior workbook (optional)", {".xlsx", ".xlsm", ".csv"})
     candidates = list(files_in(broker_folder)) if broker_folder.is_dir() else []
     # Root files are convenient for uploaded archives; do not scan output or market folders.
     candidates.extend(files_in(root, recursive=False))
@@ -284,28 +307,40 @@ def discover(client):
         if path == client.output.resolve() or path.name.lower() in market_names:
             continue
         if path.suffix.lower() == ".pdf":
-            client.statements.append(path)
-            client.add_source(path, "Broker statement (optional)", "PDF position controls, if recognizable")
+            if client.selected_statements is None and path not in client.statements:
+                client.statements.append(path)
+                client.add_source(path, "Broker statement (optional)", "PDF position controls, if recognizable")
         elif path.suffix.lower() in {".xlsx", ".xlsm", ".csv"}:
             prior_name = bool(re.search(r"prior|previous|fa[ _-]*valuation|calculation", path.stem, re.I))
             if (prior_name or path.parent == previous_folder) and has_prior_layout(path):
-                client.previous.append(path)
-                client.add_source(path, "Prior workbook (optional)", "Historical comparison only; not FADS valuation")
-            else:
+                if client.selected_previous is None and path not in client.previous:
+                    client.previous.append(path)
+                    client.add_source(path, "Prior workbook (optional)", "Historical comparison only; not FADS valuation")
+            elif client.selected_broker is None and path not in client.broker:
                 client.broker.append(path)
                 client.add_source(path, "Broker data", "E*TRADE Sellable / G&L or standard lots format")
-    for path in files_in(previous_folder):
-        if path.resolve() not in {p.resolve() for p in client.previous} and path.suffix.lower() in {".xlsx", ".xlsm", ".csv"}:
-            client.previous.append(path)
-            client.add_source(path, "Prior workbook (optional)", "Historical comparison only; not FADS valuation")
-    for path in files_in(statements_folder):
-        if path.resolve() not in {p.resolve() for p in client.statements}:
-            client.statements.append(path)
-            client.add_source(path, "Broker statement (optional)", "PDF position controls or ticker/date/quantity CSV")
+    if client.selected_previous is None:
+        for path in files_in(previous_folder):
+            if path.resolve() not in {p.resolve() for p in client.previous} and path.suffix.lower() in {".xlsx", ".xlsm", ".csv"}:
+                client.previous.append(path)
+                client.add_source(path, "Prior workbook (optional)", "Historical comparison only; not FADS valuation")
+    if client.selected_statements is None:
+        for path in files_in(statements_folder):
+            if path.resolve() not in {p.resolve() for p in client.statements}:
+                client.statements.append(path)
+                client.add_source(path, "Broker statement (optional)", "PDF position controls or ticker/date/quantity CSV")
     if client.market_override and not client.market_override.is_dir():
         raise InputError(f"Market override folder does not exist: {client.market_override}. Use an existing folder or omit --market-dir to use bundled source/market/.")
     for key, filename in MARKET_FILES.items():
         paths = []
+        selected = (client.selected_market or {}).get(key)
+        if selected:
+            selected = Path(selected).expanduser().resolve()
+            if not selected.is_file():
+                raise InputError(f"Selected {key.upper()} market file does not exist: {selected}")
+            if selected.suffix.lower() not in {".xlsx", ".xlsm", ".csv"}:
+                raise InputError(f"Unsupported {key.upper()} market file: {selected.name}. Expected .xlsx, .xlsm or .csv.")
+            paths.append(selected)
         if client.market_override:
             paths.append(client.market_override / filename)
         paths.extend((root / "market" / filename, root / filename, BUNDLED_MARKET / filename))
@@ -338,7 +373,7 @@ def parse_lots(client):
             if index is None:
                 continue
             if is_prior(mapping):
-                if path not in client.previous:
+                if client.selected_previous is None and path not in client.previous:
                     client.previous.append(path)
                     client.add_source(path, "Prior workbook (optional)", "Historical comparison only; not FADS valuation")
                 continue
@@ -510,24 +545,47 @@ def market_stock(client, tickers, required_tickers=None):
     unique = {}
     available = set()
     conflicts = {}
+    overrides = {ticker(symbol): str(sheet) for symbol, sheet in (client.stock_sheets or {}).items() if ticker(symbol) and safe_text(sheet)}
     for path in paths:
         local = set()
-        for sheet, rows in workbook_rows(path):
-            if normalize(sheet) == "about":
+        worksheets = list(workbook_rows(path))
+        available_sheets = {normalize(sheet): sheet for sheet, _ in worksheets if normalize(sheet) != "about"}
+        if path == client.market["stock"] and overrides:
+            sheet_rows = {normalize(sheet): rows for sheet, rows in worksheets}
+            for symbol, sheet in overrides.items():
+                if symbol not in tickers:
+                    continue
+                if normalize(sheet) not in available_sheets:
+                    raise InputError(f"Stock worksheet {sheet!r} mapped to {symbol} does not exist in {label(path)}. Available: {', '.join(available_sheets.values()) or 'none'}.")
+                index, _ = find_header(sheet_rows[normalize(sheet)], lambda m: field_any(m, "date", "tradingdate", "pricedate") and field_any(m, "high", "highusd") and field_any(m, "low", "lowusd"))
+                if index is None:
+                    raise InputError(f"Stock worksheet {sheet!r} mapped to {symbol} in {label(path)} needs Date, High and Low columns (headers within the first 20 rows).")
+        for sheet, rows in worksheets:
+            sheet_key = normalize(sheet)
+            if sheet_key == "about":
                 continue
             index, mapping = find_header(rows, lambda m: field_any(m, "date", "tradingdate", "pricedate") and field_any(m, "high", "highusd") and field_any(m, "low", "lowusd"))
             if index is None:
                 continue
             symbol = ticker(sheet)
             flat = field_any(mapping, "ticker", "symbol", "stock")
-            if not flat and symbol not in tickers:
+            assigned = [symbol for symbol, selected in overrides.items() if normalize(selected) == sheet_key and symbol in tickers]
+            if not flat and not assigned and symbol not in tickers:
                 available.add(symbol)
                 continue
+            if not flat and not assigned and symbol in overrides and normalize(overrides[symbol]) in available_sheets:
+                continue
+            if not flat and assigned:
+                symbol = assigned[0]
+                if len(assigned) > 1:
+                    client.warn(f"Stock worksheet {sheet} is mapped to multiple tickers ({', '.join(assigned)}); only {symbol} is used for that worksheet.")
             for row_number, values in enumerate(rows[index + 1:], index + 2):
                 row_symbol = ticker(field(mapping, values, "ticker", "symbol", "stock")) if flat else symbol
                 if row_symbol:
                     available.add(row_symbol)
                 if row_symbol not in tickers:
+                    continue
+                if flat and row_symbol in overrides and normalize(overrides[row_symbol]) in available_sheets and normalize(overrides[row_symbol]) != sheet_key:
                     continue
                 d = to_date(field(mapping, values, "date", "tradingdate", "pricedate"))
                 if not d:

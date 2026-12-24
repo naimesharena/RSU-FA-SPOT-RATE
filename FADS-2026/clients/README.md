@@ -1,6 +1,6 @@
 # Client inputs and outputs
 
-The original report remains the default: running `python FADS-2026/build_report.py` without client options still creates `FADS-2026/FADS_2026_Form_1_Stock_Report.xlsx` for the original supplied data.
+The original report remains the default: running `python FADS-2026/build_report.py` without client options still creates `FADS-2026/FADS_2026_Form_1_Stock_Report.xlsx` for the original supplied data. For a GUI with preloaded source files and separate G&L, holdings, PDF and prior tabs, run `python run_app.py` (or `python run_app.py --web`); see the [GUI guide](../README.md#gui-tkinter-desktop-and-optional-browser).
 
 ## Use the existing source layout (no restructuring)
 

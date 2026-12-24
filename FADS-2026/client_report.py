@@ -481,6 +481,12 @@ def build_client_report(client):
     return {"client": client, "lots": lots, "groups": groups, "stocks": stocks, "rbi": rbi, "sbi": sbi, "statements": statements, "fx": fx, "warnings": client.warnings}
 
 
-def run_client(client=None, input_dir=None, holder=None, output=None, output_dir=None, market_dir=None, use_source=False):
+def run_client(client=None, input_dir=None, holder=None, output=None, output_dir=None, market_dir=None, use_source=False,
+               selected_broker=None, selected_statements=None, selected_previous=None, selected_market=None, stock_sheets=None):
     client = client_from_args(client=client, input_dir=input_dir, holder=holder, output=output, output_dir=output_dir, market_dir=market_dir, use_source=use_source)
+    client.selected_broker = selected_broker
+    client.selected_statements = selected_statements
+    client.selected_previous = selected_previous
+    client.selected_market = selected_market
+    client.stock_sheets = stock_sheets
     return build_client_report(client)
