@@ -1,0 +1,10 @@
+{
+  "holder": "FULL CLIENT NAME",
+  "issuers": {
+    "AAPL": {
+      "name": "Apple Inc.",
+      "exchange": "NASDAQ",
+      "country": "United States of America"
+    }
+  }
+}

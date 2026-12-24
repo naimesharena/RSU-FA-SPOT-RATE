@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+FADS_2026_Form_1_Stock_Report_*.xlsx
+source/client.json
+clients/*/broker/
+clients/*/previous/
+clients/*/statements/
+clients/*/market/
+clients/*/output/
+clients/*/client.json
