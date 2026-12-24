@@ -32,6 +32,20 @@ python -m unittest discover -s FADS-2026/tests
 
 The generator reads `source/` first and can recover missing originals from the supplied root ZIP archives. No network is needed to regenerate once the source files are present. The workbook includes cached formula results and is configured to recalculate in Excel.
 
+## Reuse for another client
+
+The same entry point supports separate client inputs and outputs; it does not overwrite the original report. The stock, RBI and SBI workbooks are bundled under `FADS-2026/source/market/` and are found automatically relative to the script, even when running from another folder. No file paths need to be edited in Python.
+
+```bash
+python FADS-2026/build_report.py --init-client "Client Name" --holder "FULL CLIENT NAME"
+# Put E*TRADE XLSX files or lots.csv in FADS-2026/clients/client-name/broker/
+python FADS-2026/build_report.py --client "Client Name"
+# Or use an uploaded folder anywhere on the PC:
+python FADS-2026/build_report.py --input-dir "path/to/client" --holder "FULL CLIENT NAME"
+```
+
+The default client output is `FADS-2026/clients/<client-slug>/output/FADS_2026_Form_1_Stock_Report_<client-slug>.xlsx`; use `--output` or `--output-dir` to override it. Prior workbooks and statements are optional and missing inputs are explicitly reported. Tickers, issuer groups and sale groups are discovered from broker data; additional tickers can be supplied in a client `market/US_Stock_History.xlsx` without replacing the bundled history. See [clients/README.md](clients/README.md) for folder layout, supported formats, the CSV/config templates and troubleshooting.
+
 ## Official references
 
 - [CBDT Notification 114/2026 – Rules and Form 1](https://www.incometaxindia.gov.in/documents/d/guest/notification-no-114-2026-pdf)

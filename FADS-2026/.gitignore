@@ -1,2 +1,8 @@
 __pycache__/
 *.py[cod]
+clients/*/broker/
+clients/*/previous/
+clients/*/statements/
+clients/*/market/
+clients/*/output/
+clients/*/client.json

@@ -15,6 +15,8 @@ import xlsxwriter
 from pypdf import PdfReader
 from xlsxwriter.utility import xl_col_to_name, xl_rowcol_to_cell
 
+from report_common import LOT_HEADERS, MAIN_HEADERS, PALETTE
+
 BASE = Path(__file__).resolve().parent
 ROOT = BASE.parent
 VALUATION = date(2026, 3, 31)
@@ -54,47 +56,6 @@ GROUPS = [
     ("AMD-S", "AMD", "Sold before valuation", "AMD – transferred before valuation"),
     ("QCOM-H", "QCOM", "Held at valuation", "QCOM – held at valuation"),
 ]
-
-MAIN_HEADERS = [
-    "Line ID", "Description of security/share *", "Name of issuer *", "Number of securities/shares *",
-    "Type of security/share *", "Established securities market where quoted *", "Country where securities market located *",
-    "Name(s) under which held *", "Cost of acquisition (In ₹) *", "Date(s) of acquisition *",
-    "Relevant previous year of acquisition of shares and securities or earning of income *",
-    "Residential status during year of acquisition of shares and securities or earning of income *",
-    "Value as determined under Rule 3(1)(c)(I) (In ₹)", "Date of valuation", "Fair market value as per Rule 3",
-    "Asset Value as per Rule 3 [Highest of (v),(vii) and (ix)]", "Stock / ticker", "Stock price date used",
-    "Stock price date basis", "Stock low (USD)", "Stock high (USD)", "Stock closing price (USD) – reference only",
-    "Stock price used (USD/share)", "Exchange rate date used (RBI)", "RBI USD/INR reference rate",
-    "Exchange rate lookup date / valuation date", "FX date basis / gap", "Cost basis / method",
-    "Aggregate MAX(cost, market/sale) – reference (INR)", "Lot-level excess over aggregate MAX (INR)",
-    "Historical acquisition cost INR (prior workbook – reference only)", "Historical acquisition FX dates / prior source",
-    "Sale date (if sold before valuation)", "Sale proceeds USD (if sold before valuation)",
-    "Rule 3(3) reinvestment USD – optional", "Asset value after Rule 3(3) – reference (INR)",
-    "Previous years (all lots)", "Rule / scope / notes", "Data / filing status", "Source / evidence",
-]
-
-LOT_HEADERS = [
-    "Lot ID", "Stock / ticker", "Plan type", "Grant / order reference", "Source / row", "Scope at valuation",
-    "Date(s) of acquisition", "Relevant previous year", "Residential status – confirm", "Number of securities/shares (source)",
-    "Shares held at valuation", "Shares transferred before valuation", "Date sold", "Date of valuation", "Stock price date used",
-    "Stock low (USD)", "Stock high (USD)", "Stock closing price (USD)", "Stock average (low + high)/2 (USD)",
-    "Actual sale proceeds USD – source", "Actual sale price USD/share", "Broker cost basis USD/share – source",
-    "Broker cost basis USD total", "Acquisition FMV USD/share – source", "Cash / exercise price USD/share – source",
-    "Ordinary income USD/share – source", "Cost basis selected USD/share – editable", "Cost basis selected USD total",
-    "Cost (v) INR", "Market or sale (vii) USD total", "Market or sale (vii) INR", "Fair market value (ix) INR",
-    "Asset value highest (v,vii,ix) INR", "RBI USD/INR reference rate", "RBI reference rate date used",
-    "Historical acquisition FX lookup target (prior month-end)", "Historical acquisition SBI FX actual date",
-    "Historical acquisition SBI TT BUY", "Prior FA share price USD – source", "Prior FA acquisition FX – source",
-    "Prior FA acquisition cost INR – source cache", "Historical cost INR – selected basis × SBI FX", "Sale FX lookup target (prior month-end)",
-    "Sale SBI FX actual date", "Sale SBI TT BUY", "Historical sale proceeds INR – source × SBI FX", "Stock quote source / row",
-    "RBI / SBI FX source", "Cost source / note", "Rule 3 method / notes", "Rule 3(3) reinvestment USD – optional input",
-    "Asset value after optional Rule 3(3) INR", "Data / filing status",
-]
-
-PALETTE = {"navy": "#14283F", "teal": "#087F8C", "teal_dark": "#056672", "light": "#E9F4F5", "green": "#DDF2E8",
-           "green_text": "#17614A", "blue": "#EAF2FC", "blue_text": "#185A9D", "amber": "#FFF0CC", "amber_text": "#8A4B00",
-           "gray": "#526579", "line": "#D9E3ED", "stripe": "#F3F7FA", "white": "#FFFFFF", "red": "#A82735"}
-
 
 def to_date(value):
     if isinstance(value, datetime):
@@ -518,6 +479,8 @@ def validation(ws, first, last, col, source, prompt):
 
 def build_report(output):
     ensure_sources()
+    output = Path(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
     prior = prior_data()
     lots = make_lots(prior)
     stocks = stock_data()
@@ -914,14 +877,43 @@ def build_report(output):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, default=REPORT, help="Output Excel workbook")
+    parser = argparse.ArgumentParser(description="Build the original FADS 2026 report, or a separate report for another client.")
+    parser.add_argument("--output", type=Path, help="Output Excel workbook (original default: FADS_2026_Form_1_Stock_Report.xlsx)")
+    parser.add_argument("--client", help="Client name; inputs default to FADS-2026/clients/<slug>/")
+    parser.add_argument("--input-dir", type=Path, help="Client input folder (broker/, optional previous/ and statements/; root files also accepted)")
+    parser.add_argument("--holder", help="Full client holder name; overrides holder in client.json")
+    parser.add_argument("--output-dir", type=Path, help="Output folder; a client-specific filename is generated automatically")
+    parser.add_argument("--market-dir", type=Path, help="Optional market override folder; missing files/tickers fall back to bundled source/market/")
+    parser.add_argument("--init-client", metavar="NAME", help="Create FADS-2026/clients/<slug>/ with input/output folders and a client.json template")
     args = parser.parse_args()
-    result = build_report(args.output)
-    print(f"Created {args.output}")
+    if args.init_client:
+        from client_inputs import initialize_client
+        try:
+            path = initialize_client(args.init_client, args.holder)
+        except ValueError as exc:
+            parser.exit(2, f"Error: {exc}\n")
+        print(f"Created client folder: {path}")
+        print("Put broker XLSX/CSV files in broker/; PDFs in statements/ and prior workbooks in previous/ are optional.")
+        print("Set holder in client.json or pass --holder when generating the report.")
+        return
+    if args.client or args.input_dir or args.holder or args.market_dir:
+        from client_report import run_client
+        try:
+            result = run_client(client=args.client, input_dir=args.input_dir, holder=args.holder, output=args.output, output_dir=args.output_dir, market_dir=args.market_dir)
+        except (ValueError, OSError) as exc:
+            parser.exit(2, f"Error: {exc}\n")
+        print(f"Created {result['client'].output} for {result['client'].holder}")
+    else:
+        output = args.output or (args.output_dir / REPORT.name if args.output_dir else REPORT)
+        result = build_report(output)
+        print(f"Created {output}")
     print(f"Lots: {len(result['lots'])}; in scope: {sum(lot['scope'] != 'Acquired after valuation' for lot in result['lots'])}; stock rows: {len(result['stocks'])}; RBI rows: {len(result['rbi'])}; SBI daily rows: {len(result['sbi'])}")
     for group, data in result["groups"].items():
-        print(f"{group}: {data['qty']} shares; cost ₹{data['cost']:,.2f}; market/sale ₹{data['vii']:,.2f}; FMV ₹{data['fmv']:,.2f}")
+        def display(value):
+            return f"₹{value:,.2f}" if value is not None else "MISSING"
+        print(f"{group}: {data['qty']} shares; cost {display(data['cost'])}; market/sale {display(data['vii'])}; FMV {display(data['fmv'])}")
+    for warning in result.get("warnings", []):
+        print(f"WARNING: {warning}")
 
 
 if __name__ == "__main__":
