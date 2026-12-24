@@ -17,7 +17,8 @@ from pypdf import PdfReader
 from report_common import VALUATION, first_num, latest, month_end, normalize, num, to_date
 
 BASE = Path(__file__).resolve().parent
-BUNDLED_MARKET = BASE / "source" / "market"
+SOURCE = BASE / "source"
+BUNDLED_MARKET = SOURCE / "market"
 CLIENTS = BASE / "clients"
 MARKET_FILES = {"stock": "US_Stock_History.xlsx", "rbi": "RBI_USD.xlsx", "sbi": "SBI_TT_BUY_USD.xlsx"}
 KNOWN = {
@@ -178,20 +179,29 @@ class Client:
         }
 
 
-def client_from_args(client=None, input_dir=None, holder=None, output=None, output_dir=None, market_dir=None):
-    if client and input_dir:
-        name = slug(client)
-        input_path = Path(input_dir).expanduser().resolve()
+def client_from_args(client=None, input_dir=None, holder=None, output=None, output_dir=None, market_dir=None, use_source=False):
+    requested_input = Path(input_dir).expanduser().resolve() if input_dir else None
+    if use_source and requested_input and requested_input != SOURCE.resolve():
+        raise InputError("--source cannot be combined with a different --input-dir; omit --input-dir to use FADS-2026/source/.")
+    client_slug = slug(client) if client else ""
+    if use_source or (not client and not input_dir and holder):
+        input_path = SOURCE
+        name = client_slug
+    elif client and requested_input:
+        input_path = requested_input
+        name = client_slug
     elif client:
-        name = slug(client)
-        input_path = CLIENTS / name
-    elif input_dir:
-        input_path = Path(input_dir).expanduser().resolve()
+        candidate = CLIENTS / client_slug
+        input_path = candidate if candidate.is_dir() else SOURCE
+        name = client_slug
+    elif requested_input:
+        input_path = requested_input
         name = slug(input_path.name)
     else:
-        raise InputError("Use --client NAME or --input-dir FOLDER for a client report; omit both for the original report.")
+        raise InputError("Use --holder NAME with the existing source/ folders, --source, --client NAME, or --input-dir FOLDER; omit these for the original report.")
+    source_layout = input_path.resolve() == SOURCE.resolve()
     if not input_path.is_dir():
-        raise InputError(f"Client input folder does not exist: {input_path}. Create it or run --init-client '{name}'.")
+        raise InputError(f"Client input folder does not exist: {input_path}. Use the existing FADS-2026/source/ layout or provide --input-dir.")
     config_path = input_path / "client.json"
     config = {}
     if config_path.is_file():
@@ -208,13 +218,18 @@ def client_from_args(client=None, input_dir=None, holder=None, output=None, outp
     holder = safe_text(holder) or safe_text(config.get("holder"))
     if not holder:
         raise InputError(f"Holder name is required. Pass --holder 'FULL NAME' or set holder in {label(config_path)}.")
+    if source_layout and not client_slug:
+        name = slug(holder)
     if output:
         output_path = Path(output).expanduser().resolve()
     elif output_dir:
         output_path = Path(output_dir).expanduser().resolve() / f"FADS_2026_Form_1_Stock_Report_{name}.xlsx"
     elif config.get("output"):
         output_value = Path(str(config["output"])).expanduser()
-        output_path = (input_path / output_value).resolve() if not output_value.is_absolute() else output_value.resolve()
+        output_base = BASE if source_layout else input_path
+        output_path = (output_base / output_value).resolve() if not output_value.is_absolute() else output_value.resolve()
+    elif source_layout:
+        output_path = BASE / f"FADS_2026_Form_1_Stock_Report_{name}.xlsx"
     else:
         output_path = input_path / "output" / f"FADS_2026_Form_1_Stock_Report_{name}.xlsx"
     if output_path.suffix.lower() != ".xlsx":

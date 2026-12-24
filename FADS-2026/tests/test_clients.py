@@ -193,6 +193,40 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(result["groups"]["AAPL-S"]["qty"], 1)
         self.assertEqual(result["groups"]["AAPL-S"]["sale"], 150)
 
+    def test_existing_source_layout_is_default_for_holder(self):
+        expected = BASE / "FADS_2026_Form_1_Stock_Report_source-layout-client.xlsx"
+        for options in ({"holder": "Source Layout Client"}, {"holder": "Source Layout Client", "use_source": True}, {"holder": "Source Layout Client", "input_dir": BASE / "source"}):
+            with self.subTest(options=options):
+                client = inputs.client_from_args(**options)
+                self.assertEqual(client.input_dir, BASE / "source")
+                self.assertEqual(client.output, expected)
+        with patch.object(inputs, "CLIENTS", self.root / "clients"):
+            client = inputs.client_from_args(client="Named Client", holder="Source Layout Client")
+        self.assertEqual(client.input_dir, BASE / "source")
+        self.assertEqual(client.output, BASE / "FADS_2026_Form_1_Stock_Report_named-client.xlsx")
+        with self.assertRaisesRegex(inputs.InputError, "cannot be combined with a different --input-dir"):
+            inputs.client_from_args(use_source=True, input_dir=self.client, holder="Source Layout Client")
+
+    def test_holder_only_cli_reads_existing_gl_by_status_and_pdfs(self):
+        output = self.root / "source-layout.xlsx"
+        process = subprocess.run([sys.executable, str(BASE / "build_report.py"), "--holder", "Source Layout Client", "--output", str(output)], cwd=self.root, capture_output=True, text=True, check=False)
+        self.assertEqual(process.returncode, 0, process.stderr)
+        self.assertIn("Lots: 21; in scope: 20", process.stdout)
+        values = openpyxl.load_workbook(output, data_only=True)
+        try:
+            self.assertEqual(values["Form 1 Stocks"]["H7"].value, "Source Layout Client")
+            self.assertEqual([values["Form 1 Stocks"].cell(row, 1).value for row in range(7, 10)], ["AMD-H", "AMD-S", "QCOM-H"])
+            self.assertEqual(values["Reconciliation"]["G7"].value, "MATCH")
+            self.assertEqual(values["Reconciliation"]["G8"].value, "MATCH")
+            paths = {values["Source Index"].cell(row, 2).value for row in range(7, values["Source Index"].max_row + 1)}
+            self.assertIn("source/broker/Amd_G&L_Expanded.xlsx", paths)
+            self.assertIn("source/broker/ByStatus_expanded_amd_holding.xlsx", paths)
+            self.assertIn("source/broker/AMD_statement_jan_march26.pdf", paths)
+            self.assertIn("source/previous/final Calculation sheet-2025-26- DEEPAK.xlsx", paths)
+            self.assertIn("source/market/US_Stock_History.xlsx", paths)
+        finally:
+            values.close()
+
     def test_generic_pdf_parser_discovers_tickers_from_positions(self):
         client = inputs.Client(name="test", input_dir=self.client, holder="Test", output=self.root / "out.xlsx")
         client.statements = sorted((BASE / "source" / "broker").glob("*.pdf"))

@@ -879,9 +879,10 @@ def build_report(output):
 def main():
     parser = argparse.ArgumentParser(description="Build the original FADS 2026 report, or a separate report for another client.")
     parser.add_argument("--output", type=Path, help="Output Excel workbook (original default: FADS_2026_Form_1_Stock_Report.xlsx)")
-    parser.add_argument("--client", help="Client name; inputs default to FADS-2026/clients/<slug>/")
-    parser.add_argument("--input-dir", type=Path, help="Client input folder (broker/, optional previous/ and statements/; root files also accepted)")
-    parser.add_argument("--holder", help="Full client holder name; overrides holder in client.json")
+    parser.add_argument("--client", help="Client name for output; uses existing source/ unless a matching clients/<slug>/ folder exists")
+    parser.add_argument("--source", "--use-source", dest="use_source", action="store_true", help="Read the existing FADS-2026/source/{broker,previous,market} layout; no client folders are required")
+    parser.add_argument("--input-dir", type=Path, help="Optional explicit input folder (broker/, optional previous/ and statements/; root files also accepted)")
+    parser.add_argument("--holder", help="Full client holder name; when supplied alone, reads the existing source/ folders")
     parser.add_argument("--output-dir", type=Path, help="Output folder; a client-specific filename is generated automatically")
     parser.add_argument("--market-dir", type=Path, help="Optional market override folder; missing files/tickers fall back to bundled source/market/")
     parser.add_argument("--init-client", metavar="NAME", help="Create FADS-2026/clients/<slug>/ with input/output folders and a client.json template")
@@ -896,10 +897,10 @@ def main():
         print("Put broker XLSX/CSV files in broker/; PDFs in statements/ and prior workbooks in previous/ are optional.")
         print("Set holder in client.json or pass --holder when generating the report.")
         return
-    if args.client or args.input_dir or args.holder or args.market_dir:
+    if args.client or args.input_dir or args.holder or args.market_dir or args.use_source:
         from client_report import run_client
         try:
-            result = run_client(client=args.client, input_dir=args.input_dir, holder=args.holder, output=args.output, output_dir=args.output_dir, market_dir=args.market_dir)
+            result = run_client(client=args.client, input_dir=args.input_dir, holder=args.holder, output=args.output, output_dir=args.output_dir, market_dir=args.market_dir, use_source=args.use_source or (not args.client and not args.input_dir and bool(args.holder or args.market_dir)))
         except (ValueError, OSError) as exc:
             parser.exit(2, f"Error: {exc}\n")
         print(f"Created {result['client'].output} for {result['client'].holder}")

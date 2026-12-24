@@ -32,19 +32,27 @@ python -m unittest discover -s FADS-2026/tests
 
 The generator reads `source/` first and can recover missing originals from the supplied root ZIP archives. No network is needed to regenerate once the source files are present. The workbook includes cached formula results and is configured to recalculate in Excel.
 
-## Reuse for another client
+## Use the same folders for another client
 
-The same entry point supports separate client inputs and outputs; it does not overwrite the original report. The stock, RBI and SBI workbooks are bundled under `FADS-2026/source/market/` and are found automatically relative to the script, even when running from another folder. No file paths need to be edited in Python.
+**No folder or filename changes are required.** Keep the existing layout and place the client’s E*TRADE workbooks and PDFs in the same folders used by the original report:
 
-```bash
-python FADS-2026/build_report.py --init-client "Client Name" --holder "FULL CLIENT NAME"
-# Put E*TRADE XLSX files or lots.csv in FADS-2026/clients/client-name/broker/
-python FADS-2026/build_report.py --client "Client Name"
-# Or use an uploaded folder anywhere on the PC:
-python FADS-2026/build_report.py --input-dir "path/to/client" --holder "FULL CLIENT NAME"
+```text
+FADS-2026/source/broker/    G&L_Expanded, ByStatus/Sellable, and statement PDFs
+FADS-2026/source/previous/  optional prior FA workbook
+FADS-2026/source/market/    bundled stock, RBI and SBI workbooks
 ```
 
-The default client output is `FADS-2026/clients/<client-slug>/output/FADS_2026_Form_1_Stock_Report_<client-slug>.xlsx`; use `--output` or `--output-dir` to override it. Prior workbooks and statements are optional and missing inputs are explicitly reported. Tickers, issuer groups and sale groups are discovered from broker data; additional tickers can be supplied in a client `market/US_Stock_History.xlsx` without replacing the bundled history. See [clients/README.md](clients/README.md) for folder layout, supported formats, the CSV/config templates and troubleshooting.
+The generator discovers G&L and holdings worksheets by their headers, not by ticker-specific filenames. It uses the same workbook sheets and Form 1 fields as the original report. To build from these folders for another holder:
+
+```bash
+python FADS-2026/build_report.py --holder "FULL CLIENT NAME"
+# Equivalent explicit form:
+python FADS-2026/build_report.py --source --holder "FULL CLIENT NAME"
+```
+
+The output stays beside the original workbook as `FADS-2026/FADS_2026_Form_1_Stock_Report_<holder-slug>.xlsx`; the original report is not overwritten. Use `--output "path/to/report.xlsx"` to choose another filename, or `--client "Client Name"` to name the output separately. Running without client options still builds the original report exactly as before.
+
+Separate client folders are optional, not required. `--input-dir "path/to/client"` remains available for uploads elsewhere, and `--init-client` can scaffold a separate folder if desired. Prior workbooks and statements are optional and missing inputs are explicitly reported. Additional tickers can be supplied in `source/market/US_Stock_History.xlsx` without changing code paths. See [clients/README.md](clients/README.md) for supported headers, templates and troubleshooting.
 
 ## Official references
 
