@@ -40,8 +40,11 @@ sheet into `inputs/previous/` and re-run.)
 - Verify columns **AO:AQ**: AO = cost basis USD/share, AP = cost basis total
   USD, AQ = market/sale value USD. Live formulas: transaction `AQ = D×W`,
   `AP = D×AO`, `I = AP×Y`, **M (Rule 3(1)(c)(I)) = AQ×Y**, **O (FMV) = MAX(I,M)**;
-  summary M = AQ×Y and summary I/O sum the transaction rows.
-- Bundled total: **₹15,645,272.00**.
+  summary M = AQ×Y and summary I/O sum the transaction rows. X/Y are the
+  RBI rate used per lot: the valuation-date rate for held lots, and the
+  **sale-date RBI rate** (on/before the sale date) for lots sold before
+  valuation — so a sold lot's I and M both convert at its sale-date rate.
+- Bundled total: **₹15,592,152.14**.
 
 ## Run
 

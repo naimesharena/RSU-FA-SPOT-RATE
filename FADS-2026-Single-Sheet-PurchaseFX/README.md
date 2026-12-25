@@ -16,14 +16,17 @@ it does not depend on any other folder in this repository.
   RBI rate. The purchase-date rate and its date are shown per lot in the
   verify columns **AR** (rate) and **AS** (date).
 - Everything else is unchanged: **Rule 3(1)(c)(I) value (M)** still uses
-  the valuation-date RBI rate (latest on/before 31-Mar-2026 = 30-Mar-2026,
-  ₹94.6543/USD), `O (FMV) = MAX(I, M)` per lot, ByStatus lots use
+  the valuation-date RBI rate for held lots (latest on/before 31-Mar-2026
+  = 30-Mar-2026, ₹94.6543/USD) and the sale-date RBI rate for sold lots,
+  `O (FMV) = MAX(I, M)` per lot, ByStatus lots use
   **Purchase Date FMV only**, G&L sold lots use Adjusted Cost Basis.
   Because cost is now lower for older lots, FMV (O/P) falls for lots whose
   cost previously exceeded their Rule 3 value.
 - Bundled-input result: total cost **I12 = ₹10,559,422.27** (original
-  folder: ₹11,969,485.65), M12 unchanged at ₹15,235,182.72,
-  total FMV **P12 = ₹15,346,211.94** (original folder: ₹15,645,272.00).
+  folder: ₹11,941,805.18), M12 = ₹15,182,062.85, total FMV
+  **P12 = ₹15,293,092.07** (original folder: ₹15,592,152.14). Lots sold
+  before valuation convert their Rule 3 value at the **sale-date RBI
+  rate** in both folders.
 - **No prefilled details:** the holder name starts blank and is required
   (GUI field / CLI `--holder`); there is no hard-coded ticker→issuer or
   ticker→sheet mapping in the code. Tickers are discovered from the
@@ -68,11 +71,12 @@ sheet into `inputs/previous/` and re-run.)
   USD, AQ = market/sale value USD, **AR = RBI rate on/before the lot's
   purchase date**, **AS = that RBI rate's date**. Live formulas:
   transaction `AQ = D×W`, `AP = D×AO`, **`I = AP×AR`** (purchase-date RBI),
-  **M (Rule 3(1)(c)(I)) = AQ×Y** (valuation-date RBI), **O (FMV) = MAX(I,M)**;
+  **M (Rule 3(1)(c)(I)) = AQ×Y** (valuation-date RBI for held lots;
+  sale-date RBI for lots sold before valuation), **O (FMV) = MAX(I,M)**;
   summary M = AQ×Y, summary I/O sum the transaction rows, summary AR is
   the weighted-average purchase-date rate implied by I/AP and summary AS
   is the earliest purchase-date RBI date in the group.
-- Bundled total: **₹15,346,211.94**. If a lot's purchase date is before
+- Bundled total: **₹15,293,092.07**. If a lot's purchase date is before
   the first RBI rate in `RBI_USD.xlsx`, its Cost (I) stays blank and a
   warning is printed.
 

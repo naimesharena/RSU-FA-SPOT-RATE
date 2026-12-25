@@ -490,6 +490,14 @@ def calculate(lots, stocks, rbi, sbi, warnings):
         lot["acq_sbi"] = latest(sbi, month_end(lot["acq"]))
         if not lot["acq_sbi"]:
             warnings.append(f"No SBI TT BUY on or before {month_end(lot['acq'])} for {lot['ticker']}; historical FX dates are incomplete.")
+        # Conversion rate for this lot's Rule 3 value (M, columns X/Y): shares sold before
+        # valuation convert at the RBI rate on/before their sale date; held shares at valuation-date RBI.
+        if lot["scope"] == "Sold before valuation":
+            lot["fx"] = latest(rbi, lot["sale"])
+            if not lot["fx"]:
+                warnings.append(f"No RBI reference rate on or before sale date {lot['sale']} for {lot['ticker']}; Rule 3 value (M) will be blank for that lot.")
+        else:
+            lot["fx"] = fx
         # Purchase-date (original acquisition date) RBI rate: converts Cost of acquisition (I) in this variant.
         lot["acq_rbi"] = latest(rbi, lot["acq"])
         if not lot["acq_rbi"] and lot["scope"] != "Acquired after valuation":
@@ -504,7 +512,7 @@ def calculate(lots, stocks, rbi, sbi, warnings):
             else:
                 vii_usd = lot["proceeds"]
             lot["vii_usd"] = vii_usd
-            lot["vii_inr"] = vii_usd * fx["rate"] if vii_usd is not None else None
+            lot["vii_inr"] = vii_usd * lot["fx"]["rate"] if vii_usd is not None and lot.get("fx") else None
             lot["fmv"] = max(lot["cost_inr"], lot["vii_inr"]) if lot["cost_inr"] is not None and lot["vii_inr"] is not None else None
             lot["asset"] = lot["fmv"]
     return fx
@@ -531,7 +539,7 @@ def group_notes(group, lots):
     ticker = group["ticker"]
     if group["scope"] == "Sold before valuation":
         return (f"Rule 3(2): {group['qty']:g} {ticker} shares sold {fmt_date(group['sale'])}; "
-                "actual proceeds are used. No reinvestment deduction assumed.")
+                "actual proceeds are used, converted at the RBI rate on/before the sale date (X/Y). No reinvestment deduction assumed.")
     note = f"Held at {fmt_date(VALUATION)}; current holdings grouped by issuer."
     if group["after_sale_qty"]:
         note += f" {ticker} {group['after_sale_qty']:g} sold {fmt_date(group['after_sale_date'])} are still held at cutoff."
@@ -567,7 +575,7 @@ def lot_note(lot):
     if lot["scope"] == "Acquired after valuation":
         return "Acquired after valuation; excluded from Form 1 totals."
     if lot["scope"] == "Sold before valuation":
-        return "Sold before valuation; Rule 3(2) actual proceeds are used."
+        return "Sold before valuation; Rule 3(2) actual proceeds converted at sale-date RBI rate (X/Y) are used."
     if lot.get("sale") and lot["sale"] > VALUATION:
         return f"Sold {fmt_date(lot['sale'])} after valuation; still held at {fmt_date(VALUATION)}."
     return "Held at valuation."
@@ -628,6 +636,7 @@ def make_groups(lots):
         group["vii_usd"] = total("vii_usd")
         group["aggregate"] = max(group["cost"], group["vii"]) if group["cost"] is not None and group["vii"] is not None else None
         group["excess"] = group["fmv"] - group["aggregate"] if group["fmv"] is not None and group["aggregate"] is not None else None
+        group["fx"] = items[0].get("fx")
         group["stock"] = items[0].get("stock")
         group["stock_date"] = group["stock"]["date"] if group["stock"] else None
         group["average"] = items[0].get("average")
@@ -885,10 +894,13 @@ def build_report(holder=DEFAULT_HOLDER, input_dir=None, output=None, output_dir=
         put(zero_row, 21, stock.get("close"), kind="usd")
         w_value = group["sale_per_share"] if group["scope"] == "Sold before valuation" else group["average"]
         put_formula(zero_row, 22, f'=IF(AND(AG{excel_row}<>"",AH{excel_row}<>"",D{excel_row}<>0),AH{excel_row}/D{excel_row},IF(COUNT(T{excel_row}:U{excel_row})=2,AVERAGE(T{excel_row}:U{excel_row}),""))', w_value if w_value is not None else "", kind="usd")
-        put(zero_row, 23, fx["date"], kind="date")
-        put(zero_row, 24, fx["rate"], kind="rate")
-        put(zero_row, 25, VALUATION, kind="date")
-        put(zero_row, 26, "Last published RBI reference on or before valuation date" if fx["date"] != VALUATION else "Exact RBI reference date", kind="wrap")
+        group_fx = group.get("fx") or fx
+        group_fx_target = group["sale"] if group["scope"] == "Sold before valuation" else VALUATION
+        put(zero_row, 23, group_fx["date"], kind="date")
+        put(zero_row, 24, group_fx["rate"], kind="rate")
+        put(zero_row, 25, group_fx_target, kind="date")
+        fx_target_label = "sale date" if group["scope"] == "Sold before valuation" else "valuation date"
+        put(zero_row, 26, f"Last published RBI reference on or before {fx_target_label}" if group_fx["date"] != group_fx_target else "Exact RBI reference date", kind="wrap")
         put(zero_row, 27, "Broker basis: ByStatus Purchase Date FMV / G&L adjusted; Cost (I) converted at purchase-date RBI rate (AR/AS)", kind="wrap")
         put_formula(zero_row, 28, f'=IF(COUNT(I{excel_row},M{excel_row})=2,MAX(I{excel_row},M{excel_row}),"")', group["aggregate"] if group["aggregate"] is not None else "")
         put_formula(zero_row, 29, f'=IF(COUNT(O{excel_row},AC{excel_row})=2,O{excel_row}-AC{excel_row},"")', group["excess"] if group["excess"] is not None else "")
@@ -1033,10 +1045,13 @@ def build_report(holder=DEFAULT_HOLDER, input_dir=None, output=None, output_dir=
             put_formula(zero_row, 22, f'=IF(D{excel_row}=0,"",AH{excel_row}/D{excel_row})', sale_per_share if sale_per_share is not None else "", kind="usd")
         else:
             put_formula(zero_row, 22, f'=IF(COUNT(T{excel_row}:U{excel_row})=2,AVERAGE(T{excel_row}:U{excel_row}),"")', lot["average"] if lot.get("average") is not None else "", kind="usd")
-        put(zero_row, 23, fx["date"], kind="date")
-        put(zero_row, 24, fx["rate"], kind="rate")
-        put(zero_row, 25, VALUATION, kind="date")
-        put(zero_row, 26, "Last published RBI reference on or before valuation date" if fx["date"] != VALUATION else "Exact RBI reference date", kind="wrap")
+        lot_fx = lot.get("fx") or fx
+        lot_fx_target = lot["sale"] if lot["scope"] == "Sold before valuation" else VALUATION
+        put(zero_row, 23, lot_fx["date"], kind="date")
+        put(zero_row, 24, lot_fx["rate"], kind="rate")
+        put(zero_row, 25, lot_fx_target, kind="date")
+        fx_target_label = "sale date" if lot["scope"] == "Sold before valuation" else "valuation date"
+        put(zero_row, 26, f"Last published RBI reference on or before {fx_target_label}" if lot_fx["date"] != lot_fx_target else "Exact RBI reference date", kind="wrap")
         put(zero_row, 27, lot_cost_basis(lot), kind="wrap")
         put_formula(zero_row, 28, f'=IF(COUNT(I{excel_row},M{excel_row})=2,MAX(I{excel_row},M{excel_row}),"")', aggregate if aggregate is not None else "")
         put_formula(zero_row, 29, f'=IF(COUNT(O{excel_row},AC{excel_row})=2,O{excel_row}-AC{excel_row},"")', excess if excess is not None else "")

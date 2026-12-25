@@ -88,6 +88,8 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
                     continue
                 if col in (15, 16, 29, 30, 36) and row in (7, 9, 12):  # O/P/AC/AD/AJ follow cost where cost > Rule 3 M; purchase-date FX lowers those lots
                     continue
+                if col in (13, 15, 16, 24, 25, 26, 29, 30, 36) and row in (8, 12):  # sold group: M/O/P/X/Y/Z/AC/AD/AJ at sale-date RBI, not valuation-date RBI
+                    continue
                 expected = main.cell(row, col).value
                 actual = self.ws.cell(row, col).value
                 if isinstance(expected, (int, float)) and not isinstance(expected, bool):
@@ -102,15 +104,17 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
         self.assertEqual([self.ws.cell(r, 18).value.date() if isinstance(self.ws.cell(r, 18).value, datetime) else self.ws.cell(r, 18).value for r in (7, 8, 9)],
                          [date(2026, 3, 31), date(2025, 8, 13), date(2026, 3, 31)])
         self.assertEqual([self.ws.cell(r, 24).value.date() if isinstance(self.ws.cell(r, 24).value, datetime) else self.ws.cell(r, 24).value for r in (7, 8, 9)],
-                         [date(2026, 3, 30)] * 3)
-        self.assertEqual([self.ws.cell(r, 25).value for r in (7, 8, 9)], [94.6543] * 3)
+                         [date(2026, 3, 30), date(2025, 8, 13), date(2026, 3, 30)])
+        self.assertEqual([self.ws.cell(r, 25).value for r in (7, 8, 9)], [94.6543, 87.6956, 94.6543])  # row 8 (AMD-S, sold) uses sale-date RBI 87.6956 on 2025-08-13
         self.assertEqual((self.ws["T7"].value, self.ws["U7"].value, self.ws["V7"].value), (196.41, 204.0, 203.43))
         self.assert_number(self.ws["W7"].value, 200.205)
         self.assertEqual((self.ws["T9"].value, self.ws["U9"].value, self.ws["V9"].value), (125.78, 129.29, 128.78))
         self.assert_number(self.ws["W9"].value, 127.535)
         self.assert_number(self.ws["AH8"].value, 7633.590002)
         self.assert_number(self.ws["W8"].value, 186.185122)
-        self.assert_number(self.ws["P12"].value, 15346211.935641479)
+        self.assert_number(self.ws["P12"].value, 15293092.072894562)
+        self.assert_number(self.ws["M8"].value, 669432.2553793911)    # sale proceeds x sale-date RBI (row 8 X/Y)
+        self.assert_number(self.ws["O8"].value, 669432.2553793911)
         self.assert_number(self.ws["O7"].value, 12743065.062007999)
         self.assert_number(self.ws["O9"].value, 1880594.7555071719)
         self.assert_number(self.ws["AD7"].value, 65338.35803449899)  # O minus M on the purchase-date FX basis
@@ -188,7 +192,8 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
         # Sold lot (now detail row 36): W is the actual sale price/share, so AQ = sale proceeds USD and M converts it at RBI Y.
         self.assertEqual(self.fws["M36"].value, '=IF(COUNT(AQ36,Y36)=2,AQ36*Y36,"")')
         self.assert_number(self.ws["AQ36"].value, 7633.590002)
-        self.assert_number(self.ws["M36"].value, 722552.1181263087)
+        self.assert_number(self.ws["M36"].value, 669432.2553793911)  # proceeds x sale-date RBI (Y)
+        self.assert_number(self.ws["Y36"].value, 87.6956)
         self.assert_number(self.ws["AR36"].value, 83.2808)  # purchase-date RBI for the 2023-11-09 lot
         # Summary M is AQ*Y on the summary row; summary I and O sum the transaction rows below.
         self.assertEqual(self.fws["M7"].value, '=IF(COUNT(AQ7,Y7)=2,AQ7*Y7,"")')
@@ -228,7 +233,7 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
         try:
             self.assertEqual(delivered.sheetnames, [SHEET])
             self.assertEqual(delivered[SHEET].dimensions, "A1:AS37")
-            self.assert_number(delivered[SHEET]["P12"].value, 15346211.935641479)
+            self.assert_number(delivered[SHEET]["P12"].value, 15293092.072894562)
         finally:
             delivered.close()
 
@@ -383,7 +388,7 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
         # The GUI backend generates the same one-sheet workbook.
         output = Path(self.temp.name) / "gui.xlsx"
         result = module.generate_report({**payload, "output": str(output)})
-        self.assertAlmostEqual(sum(g["asset"] for g in result["groups"]), 15346211.935641479)
+        self.assertAlmostEqual(sum(g["asset"] for g in result["groups"]), 15293092.072894562)
         # File-tab selection drives generation: AMD-only files yield only AMD groups.
         amd_files = [p for p in payload["broker_files"] if "amd" in Path(p).name.lower()]
         amd_result = module.generate_report({**payload, "broker_files": amd_files, "output": str(Path(self.temp.name) / "gui-amd.xlsx")})
@@ -464,7 +469,7 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
         try:
             self.assertEqual(wb.sheetnames, [SHEET])
             self.assertEqual(wb[SHEET].dimensions, "A1:AS37")
-            self.assert_number(wb[SHEET]["P12"].value, 15346211.935641479)
+            self.assert_number(wb[SHEET]["P12"].value, 15293092.072894562)
             self.assertEqual(len(result["lots"]), 21)
             self.assertEqual(len(result["detail_lots"]), 21)
             self.assertEqual(len(result["groups"]), 3)
