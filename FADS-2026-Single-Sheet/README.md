@@ -101,7 +101,13 @@ Keep the same file names and sheet structures, and replace the data:
 4. `inputs/previous/` — optional prior-year workbook; only fills the AE reference column (leave empty/absent to keep AE blank — totals are unaffected).
 5. Run `python code/build_report.py --holder "NEW CLIENT NAME"`.
 
-Supported bundled tickers are AMD and QCOM (see `ISSUERS` in `code/build_report.py`).
+Any ticker is supported (not just AMD/QCOM): the generator reads the
+tickers from your selected broker workbooks and prices each one from the
+sheet named after that ticker in the stock workbook (Section 2 in the
+GUI — Browse to a stock workbook containing your tickers, e.g. an ADBE
+sheet, if the bundled one doesn't have it). AMD/QCOM keep their known
+issuer names; other tickers use the broker row's issuer/exchange/country
+when present, otherwise the ticker as issuer with a US listing.
 
 ## Verify
 

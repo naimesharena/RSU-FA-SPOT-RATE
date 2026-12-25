@@ -371,6 +371,33 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
         finally:
             wb.close()
 
+    def test_any_ticker_priced_from_provided_stock_workbook(self):
+        def broker_file(name, ticker):
+            path = Path(self.temp.name) / name
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.title = "Sellable"
+            ws.append(["Record Type", "Symbol", "Date Acquired", "Sellable Qty.", "Est. Cost Basis (per share):", "Grant Number"])
+            ws.append(["Grant", ticker, date(2025, 1, 15), 10, 300, "G1"])
+            wb.save(path)
+            wb.close()
+            return path
+
+        market = {"stock": str(BASE / "inputs" / "market" / "US_Stock_History.xlsx"),
+                  "rbi": str(BASE / "inputs" / "market" / "RBI_USD.xlsx"),
+                  "sbi": str(BASE / "inputs" / "market" / "SBI_TT_BUY_USD.xlsx")}
+        result = build_report(holder="NEHA", broker_files=[broker_file("ByStatus_expanded.xlsx", "ADBE")],
+                              prior_files=[], market_files=market, output=Path(self.temp.name) / "adbe.xlsx")
+        self.assertEqual([g["id"] for g in result["groups"]], ["ADBE-H"])
+        group = result["groups"][0]
+        self.assertEqual(group["issuer"], "ADBE")  # fallback issuer = ticker for non-AMD/QCOM
+        self.assertIsNotNone(group["asset"])
+        self.assertAlmostEqual(group["asset"], max(group["cost"], group["vii"]))
+        # A ticker with no sheet in the provided stock workbook fails with guidance, not a silent skip.
+        with self.assertRaisesRegex(ReportError, "has no worksheet for XYZ"):
+            build_report(holder="NEHA", broker_files=[broker_file("xyz.xlsx", "XYZ")],
+                         prior_files=[], market_files=market, output=Path(self.temp.name) / "xyz.xlsx")
+
     def test_existing_layout_and_original_protection(self):
         original_hash = hashlib.sha256(self.original_path.read_bytes()).digest()
         existing = Path(self.temp.name) / "existing.xlsx"

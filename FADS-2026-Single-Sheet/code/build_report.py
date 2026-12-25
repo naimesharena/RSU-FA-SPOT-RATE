@@ -35,6 +35,27 @@ ISSUERS = {
 }
 MARKET_FILES = {"stock": "US_Stock_History.xlsx", "rbi": "RBI_USD.xlsx", "sbi": "SBI_TT_BUY_USD.xlsx"}
 
+
+def _valid_ticker(ticker):
+    return bool(re.fullmatch(r"[A-Z][A-Z0-9.\-]{0,11}", ticker or ""))
+
+
+def issuer_info(ticker, lot=None):
+    """Issuer/exchange/country for a ticker.
+
+    Known metadata for AMD/QCOM; otherwise values from the broker row when
+    present, falling back to the ticker itself as issuer and a US listing
+    (the stock workbook is US market data). Any ticker is supported as long
+    as the provided stock workbook has a sheet named after it.
+    """
+    if ticker in ISSUERS:
+        return ISSUERS[ticker]
+    lot = lot or {}
+    issuer = str(lot.get("issuer") or "").strip() or ticker
+    exchange = str(lot.get("exchange") or "").strip() or "NASDAQ"
+    country = str(lot.get("country") or "").strip() or "United States of America"
+    return (issuer, exchange, country)
+
 HEADERS = [
     "Line ID", "Description of security/share *", "Name of issuer *", "Number of securities/shares *",
     "Type of security/share *", "Established securities market where quoted *", "Country where securities market located *",
@@ -254,7 +275,7 @@ def parse_prior(paths, warnings):
                     acq = to_date(cell(values, 1))
                     qty = num(cell(values, 2))
                     cost = num(cell(values, 5))
-                    if ticker in ISSUERS and acq and qty and cost is not None:
+                    if _valid_ticker(ticker) and acq and qty and cost is not None:
                         result[(ticker, acq, qty, to_date(cell(values, 6)))] = cost
                 break
         finally:
@@ -281,8 +302,11 @@ def parse_lots(paths, prior, warnings):
                     ticker = str(field(values, index, "Symbol", "Ticker", "Stock") or "").strip().upper()
                     if not ticker:
                         continue
-                    if ticker not in ISSUERS:
-                        raise ReportError(f"Unsupported ticker {ticker} in {path.name}; this simplified DEEPAK report supports AMD and QCOM only.")
+                    if not _valid_ticker(ticker):
+                        continue
+                    issuer_name = str(field(values, index, "Issuer", "Issuer Name", "Company", "Security Name") or "").strip()
+                    exchange_name = str(field(values, index, "Exchange", "Listing Exchange", "Market") or "").strip()
+                    country_name = str(field(values, index, "Country", "Country of Exchange") or "").strip()
                     acq = to_date(field(values, index, "Date Acquired", "Acquisition Date", "Purchase Date"))
                     qty = num(field(values, index, "Sellable Qty.", "Quantity", "Shares", "Qty"))
                     if not acq or qty is None or qty <= 0:
@@ -320,6 +344,7 @@ def parse_lots(paths, prior, warnings):
                         "ticker": ticker, "acq": acq, "qty": qty, "sale": sale, "proceeds": proceeds,
                         "basis": basis, "grant": grant, "file": path.name, "sheet": ws.title,
                         "row": row_number, "scope": scope,
+                        "issuer": issuer_name, "exchange": exchange_name, "country": country_name,
                         "prior_cost": prior.get((ticker, acq, qty, sale)),
                     })
         finally:
@@ -339,7 +364,7 @@ def parse_lots(paths, prior, warnings):
             warnings.append(f"{key[0]} {key[1]}: overlapping holding/sale for grant {key[3]} counted once (sale retained).")
     lots = [lot for lot in lots if id(lot) not in remove_ids]
     if not lots:
-        raise ReportError("No usable AMD/QCOM lots found in the broker workbooks.")
+        raise ReportError("No usable lots found in the broker workbooks.")
     rank = {"Held at valuation": 0, "Sold before valuation": 1, "Acquired after valuation": 2}
     lots.sort(key=lambda lot: (lot["ticker"], rank[lot["scope"]], lot["acq"], lot["file"], lot["row"]))
     for number, lot in enumerate(lots, 1):
@@ -347,14 +372,25 @@ def parse_lots(paths, prior, warnings):
     return lots
 
 
-def parse_stock(path):
+def parse_stock(path, tickers=None):
     by_ticker = defaultdict(list)
     wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
     try:
-        for ticker in ISSUERS:
-            if ticker not in wb.sheetnames:
-                raise ReportError(f"{path.name} has no worksheet for {ticker}.")
-            index, rows = sheet_data(wb[ticker])
+        if tickers is None:
+            wanted = [(name.strip().upper(), name) for name in wb.sheetnames if name.strip().upper() != "ABOUT"]
+        else:
+            wanted = []
+            for ticker in tickers:
+                match = next((name for name in wb.sheetnames if name.strip().upper() == ticker), None)
+                if match is None:
+                    raise ReportError(
+                        f"{path.name} has no worksheet for {ticker}. Add a '{ticker}' sheet "
+                        f"(Date/Low/High/Close columns) to the stock workbook provided in Section 2 of the GUI, "
+                        f"or browse to a stock workbook that contains it."
+                    )
+                wanted.append((ticker, match))
+        for ticker, sheet_name in wanted:
+            index, rows = sheet_data(wb[sheet_name])
             for values in rows:
                 d = to_date(field(values, index, "Date"))
                 low = num(field(values, index, "Low"))
@@ -558,7 +594,7 @@ def make_groups(lots):
         group["excluded_qty"] = sum(lot["qty"] for lot in excluded)
         group["excluded_date"] = min((lot["acq"] for lot in excluded), default=None)
         group["files"] = sorted({lot["file"] for lot in items})
-        group["issuer"], group["exchange"], group["country"] = ISSUERS[group["ticker"]]
+        group["issuer"], group["exchange"], group["country"] = issuer_info(group["ticker"], items[0])
         group["stock_basis"] = stock_basis(group)
         group["notes"] = group_notes(group, lots)
     return groups
@@ -682,7 +718,7 @@ def build_report(holder=DEFAULT_HOLDER, input_dir=None, output=None, output_dir=
     stock_path = market_path(input_path, market_dir, MARKET_FILES["stock"], market_files.get("stock"))
     rbi_path = market_path(input_path, market_dir, MARKET_FILES["rbi"], market_files.get("rbi"))
     sbi_path = market_path(input_path, market_dir, MARKET_FILES["sbi"], market_files.get("sbi"))
-    stocks = parse_stock(stock_path)
+    stocks = parse_stock(stock_path, sorted({lot["ticker"] for lot in lots}))
     rbi_data = parse_fx(rbi_path, ("RBI REFERENCE RATE", "Rate Per 1 FC", "Rate"))
     sbi_data = parse_fx(sbi_path, ("TT BUY",))
     fx = calculate(lots, stocks, rbi_data, sbi_data, warnings)
@@ -893,7 +929,7 @@ def build_report(holder=DEFAULT_HOLDER, input_dir=None, output=None, output_dir=
         variant = "stripe" if offset % 2 else "text"
         blank_row(zero_row, variant)
         ws.set_row(zero_row, 34)
-        issuer, exchange, country = ISSUERS[lot["ticker"]]
+        issuer, exchange, country = issuer_info(lot["ticker"], lot)
         stock = lot.get("stock") or {}
         if lot["scope"] == "Held at valuation":
             scope_text = "held at valuation"
@@ -981,7 +1017,7 @@ def build_report(holder=DEFAULT_HOLDER, input_dir=None, output=None, output_dir=
             "error_title": "Choose a listed value", "error_message": "Select a value from the list or leave blank for review.", "error_type": "stop",
         })
     ws.data_validation(manual_row - 1, 16, manual_row - 1, 16, {
-        "validate": "list", "source": sorted(ISSUERS), "ignore_blank": True,
+        "validate": "list", "source": sorted(stocks) if stocks else sorted(ISSUERS), "ignore_blank": True,
         "input_title": "Select or confirm", "input_message": "Optional manual row: select an available ticker; add source evidence before filing.",
         "error_title": "Choose a listed value", "error_message": "Select a value from the list or leave blank for review.", "error_type": "stop",
     })

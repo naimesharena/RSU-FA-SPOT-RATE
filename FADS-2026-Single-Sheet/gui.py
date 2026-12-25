@@ -23,7 +23,7 @@ from tkinter import filedialog, messagebox, ttk
 sys.path.insert(0, str(Path(__file__).resolve().parent / "code"))
 import openpyxl
 
-from build_report import BASE, BUNDLED_INPUTS, DEFAULT_HOLDER, ISSUERS, MARKET_FILES, ReportError, build_report
+from build_report import BASE, BUNDLED_INPUTS, DEFAULT_HOLDER, MARKET_FILES, ReportError, _valid_ticker, build_report, field, normalize, sheet_data
 
 DEFAULT_OUTPUT = BASE / "output" / "FADS_2026_Single_Sheet_Report.xlsx"
 BUNDLED_MARKET = BUNDLED_INPUTS / "market"
@@ -65,14 +65,29 @@ def _classify(path):
 
 
 def _tickers_from_broker_files(broker_paths, stock_sheets):
-    haystack = " ".join(Path(p).name.upper() for p in broker_paths)
+    """Actual tickers in the selected broker workbooks (Symbol/Ticker column)."""
     found = []
-    for ticker, (issuer, *_rest) in ISSUERS.items():
-        first = issuer.split()[0].upper()
-        if ticker in haystack or first in haystack:
-            found.append(ticker)
+    for raw in broker_paths:
+        path = Path(raw)
+        if path.suffix.lower() not in {".xlsx", ".xlsm"} or not path.is_file():
+            continue
+        try:
+            wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        except Exception:
+            continue
+        try:
+            for ws in wb.worksheets:
+                if normalize(ws.title) not in {"sellable", "glexpanded"}:
+                    continue
+                index, rows = sheet_data(ws)
+                for values in rows:
+                    ticker = str(field(values, index, "Symbol", "Ticker", "Stock") or "").strip().upper()
+                    if _valid_ticker(ticker) and ticker not in found:
+                        found.append(ticker)
+        finally:
+            wb.close()
     if not found:
-        found = [sheet for sheet in stock_sheets if sheet.upper() in ISSUERS]
+        found = [sheet.strip().upper() for sheet in stock_sheets if _valid_ticker(sheet.strip().upper())]
     return found
 
 
@@ -214,7 +229,7 @@ class SingleSheetApp(tk.Tk):
         ttk.Label(left, text="The broker workbooks listed in the G&L Sales, ByStatus Holdings and Other/lots tabs are the files read for generation. Use Add/Remove there to change them; bundled files are preloaded.", style="Hint.TLabel", wraplength=465).pack(anchor="w", pady=(4, 0))
 
         ttk.Label(right, text="2  Stock and exchange-rate sources", style="Section.TLabel").pack(anchor="w")
-        ttk.Label(right, text="Bundled market workbooks are loaded automatically; overrides are optional. Stock: average low/high. RBI is for FADS; SBI is historical only.", style="Hint.TLabel", wraplength=465).pack(anchor="w", pady=(7, 2))
+        ttk.Label(right, text="Required valuation data: the stock workbook gives low/high per ticker (average = Rule 3 price) and the RBI workbook gives the \u20b9 rate; SBI is historical only. Bundled files are loaded — Browse to replace them with updated files containing your tickers (e.g. an ADBE sheet).", style="Hint.TLabel", wraplength=465).pack(anchor="w", pady=(7, 2))
         for key, title in MARKETS.items():
             self._path_row(right, title, self.market[key], lambda key=key: self._choose_market(key), readonly=True)
         reset = ttk.Button(right, text="Reset to bundled market files", command=self._reset_market)
