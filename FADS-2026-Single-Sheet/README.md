@@ -16,12 +16,16 @@ folder in this repository.
 - **Stock data (required):** `inputs/market/US_Stock_History.xlsx` — daily low/high/close per ticker
 - **Exchange data (required):** `inputs/market/RBI_USD.xlsx` (RBI reference rates),
   `inputs/market/SBI_TT_BUY_USD.xlsx` (SBI TT BUY, historical columns)
-- **Prior workbook (required for column AE):** `inputs/previous/final Calculation sheet-2025-26- DEEPAK.xlsx`
 - **Output:** `output/FADS_2026_Single_Sheet_Report.xlsx`
 - **Verification:** `tests/test_single_sheet.py`
 
 The statement PDFs from the original evidence set are **not** included:
-the generator never reads them. Eight files above are the complete input set.
+the generator never reads them. The prior-year workbook is also not
+included — it was used only to fill column AE (historical acquisition
+cost, reference only) and does not affect any Rule 3 value or total.
+The seven files above are the complete calculation input set. (To get
+AE filled, drop a prior workbook with a Stock Name/Purchase Date/Total
+sheet into `inputs/previous/` and re-run.)
 
 ## The report
 
@@ -70,7 +74,7 @@ Keep the same file names and sheet structures, and replace the data:
 1. `inputs/broker/` — expanded G&L and ByStatus broker workbooks for the new client/tickers.
 2. `inputs/market/US_Stock_History.xlsx` — stock history with Date/High/Low/Close columns per ticker sheet.
 3. `inputs/market/RBI_USD.xlsx`, `inputs/market/SBI_TT_BUY_USD.xlsx` — updated exchange-rate histories.
-4. `inputs/previous/` — optional prior-year workbook (column AE reference); delete contents to leave AE blank.
+4. `inputs/previous/` — optional prior-year workbook; only fills the AE reference column (leave empty/absent to keep AE blank — totals are unaffected).
 5. Run `python code/build_report.py --holder "NEW CLIENT NAME"`.
 
 Supported bundled tickers are AMD and QCOM (see `ISSUERS` in `code/build_report.py`).
@@ -83,4 +87,4 @@ python -m unittest discover -s tests -p 'test_*.py' -v
 
 The tests build a temporary workbook and check the single worksheet
 (`A1:AQ37`), summary values, transaction-wise expansion, AO:AQ Rule 3
-formulas, and that `inputs/` contains exactly the 8 required files.
+formulas, and that `inputs/` contains exactly the 7 required files.

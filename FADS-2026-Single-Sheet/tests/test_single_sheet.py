@@ -77,6 +77,8 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
         main = self.original["Form 1 Stocks"]
         for row in range(7, 13):
             for col in range(1, 41):
+                if col == 31:  # AE: prior-workbook reference only; bundled folder has no prior workbook, so AE stays blank
+                    continue
                 expected = main.cell(row, col).value
                 actual = self.ws.cell(row, col).value
                 if isinstance(expected, (int, float)) and not isinstance(expected, bool):
@@ -101,6 +103,7 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
         self.assert_number(self.ws["W8"].value, 186.185122)
         self.assert_number(self.ws["P12"].value, 15645271.999874122)
         for row in (7, 8, 9):
+            self.assertIsNone(self.ws.cell(row, 31).value)  # AE blank without a prior workbook
             self.assertEqual(self.ws.cell(row, 32).value, main.cell(row, 32).value)  # AF historical SBI dates
             self.assertEqual(self.ws.cell(row, 40).value, main.cell(row, 40).value)  # AN sources
 
@@ -174,7 +177,7 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
             self.assertNotEqual(self.fws.cell(37, col).data_type, "f")
 
     def test_copied_inputs_simple_code_and_delivered_workbook(self):
-        # Only the 8 files the generator actually reads are bundled (statement PDFs excluded).
+        # Only the 7 files needed for the calculations are bundled (statement PDFs and the prior workbook excluded).
         required = {
             "broker/Amd_G&L_Expanded.xlsx",
             "broker/Qualcomm_G&L_Expanded.xlsx",
@@ -183,7 +186,6 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
             "market/US_Stock_History.xlsx",
             "market/RBI_USD.xlsx",
             "market/SBI_TT_BUY_USD.xlsx",
-            "previous/final Calculation sheet-2025-26- DEEPAK.xlsx",
         }
         copied = {path.relative_to(BASE / "inputs").as_posix(): path for path in (BASE / "inputs").rglob("*") if path.is_file()}
         self.assertEqual(set(copied), required)
