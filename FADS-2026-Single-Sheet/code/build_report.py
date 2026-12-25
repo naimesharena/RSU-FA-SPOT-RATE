@@ -643,11 +643,10 @@ def resolve_output(input_dir, holder, output, output_dir):
         result = BASE / "output" / filename
     if result.suffix.lower() != ".xlsx":
         raise ReportError(f"Output must end in .xlsx: {result}")
-    original = (BASE.parent / "FADS-2026" / "FADS_2026_Form_1_Stock_Report.xlsx").resolve()
     protected = [BASE / "code", input_dir / "broker", input_dir / "previous", input_dir / "market",
                  BUNDLED_INPUTS / "broker", BUNDLED_INPUTS / "previous", BUNDLED_INPUTS / "market"]
-    if result == original or any(result == path.resolve() or result.is_relative_to(path.resolve()) for path in protected if path.exists()):
-        raise ReportError(f"Output must not overwrite the original report or any code/input folder: {result}")
+    if any(result == path.resolve() or result.is_relative_to(path.resolve()) for path in protected if path.exists()):
+        raise ReportError(f"Output must not overwrite any code/input folder: {result}")
     return result
 
 
@@ -982,27 +981,6 @@ def build_report(holder=DEFAULT_HOLDER, input_dir=None, output=None, output_dir=
             "detail_first_row": detail_first_row, "detail_last_row": detail_last_row, "last_row": detail_last_row}
 
 
-def _launch_previous_gui(web=False, host="127.0.0.1", port=8000, open_browser=True):
-    """Open the previous FADS GUI (FADS-2026/run_app.py) preselected to single-sheet mode."""
-    previous = BASE.parent / "FADS-2026"
-    if not (previous / "run_app.py").is_file():
-        raise ReportError(
-            "The previous GUI (FADS-2026/run_app.py) was not found next to this folder. "
-            "Use the CLI options instead, e.g. python code/build_report.py."
-        )
-    if str(previous) not in sys.path:
-        sys.path.insert(0, str(previous))
-    from run_app import main as gui_main
-
-    argv = ["--single"]
-    if web:
-        argv.append("--web")
-    argv += ["--host", str(host), "--port", str(port)]
-    if not open_browser:
-        argv.append("--no-browser")
-    return gui_main(argv) or 0
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Build the simplified one-sheet FADS 2026 Form 1 stock report.")
     parser.add_argument("--holder", default=DEFAULT_HOLDER, help=f"Holder name (default: {DEFAULT_HOLDER})")
@@ -1011,19 +989,7 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, help="Output .xlsx path (default: output/FADS_2026_Single_Sheet_Report.xlsx)")
     parser.add_argument("--output-dir", type=Path, help="Output folder; filename is generated automatically")
     parser.add_argument("--market-dir", type=Path, help="Optional override folder for the three market workbooks")
-    parser.add_argument("--gui", action="store_true", help="Open the previous FADS GUI in simplified single-sheet mode")
-    parser.add_argument("--web", action="store_true", help="Open the previous browser GUI in simplified single-sheet mode")
-    parser.add_argument("--host", default="127.0.0.1", help="Browser GUI bind address for --web (default: 127.0.0.1)")
-    parser.add_argument("--port", type=int, default=8000, help="Browser GUI port for --web (default: 8000)")
-    parser.add_argument("--no-browser", action="store_true", help="Do not automatically open a browser window for --web")
     args = parser.parse_args(argv)
-    if args.gui or args.web:
-        if args.gui and args.web:
-            parser.error("Choose either --gui or --web, not both.")
-        try:
-            return _launch_previous_gui(web=args.web, host=args.host, port=args.port, open_browser=not args.no_browser)
-        except (ReportError, OSError) as exc:
-            parser.exit(2, f"Error: {exc}\n")
     try:
         result = build_report(holder=args.holder, input_dir=args.input_dir, output=args.output,
                               output_dir=args.output_dir, market_dir=args.market_dir, use_source=args.source)

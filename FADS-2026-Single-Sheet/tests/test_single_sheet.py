@@ -5,7 +5,6 @@ import unittest
 import zipfile
 from datetime import date, datetime
 from pathlib import Path
-from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 
@@ -16,7 +15,7 @@ BASE = Path(__file__).resolve().parents[1]
 ROOT = BASE.parent
 CODE = BASE / "code"
 sys.path.insert(0, str(CODE))
-from build_report import SHEET, ReportError, build_report, main, market_path
+from build_report import SHEET, ReportError, build_report, market_path
 
 
 class SimplifiedSingleSheetTests(unittest.TestCase):
@@ -175,12 +174,22 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
             self.assertNotEqual(self.fws.cell(37, col).data_type, "f")
 
     def test_copied_inputs_simple_code_and_delivered_workbook(self):
-        expected = {path.relative_to(ROOT / "FADS-2026" / "source").as_posix(): path for path in (ROOT / "FADS-2026" / "source").rglob("*") if path.is_file()}
+        # Only the 8 files the generator actually reads are bundled (statement PDFs excluded).
+        required = {
+            "broker/Amd_G&L_Expanded.xlsx",
+            "broker/Qualcomm_G&L_Expanded.xlsx",
+            "broker/ByStatus_expanded_amd_holding.xlsx",
+            "broker/ByStatus_expanded_qualcomm_holding.xlsx",
+            "market/US_Stock_History.xlsx",
+            "market/RBI_USD.xlsx",
+            "market/SBI_TT_BUY_USD.xlsx",
+            "previous/final Calculation sheet-2025-26- DEEPAK.xlsx",
+        }
         copied = {path.relative_to(BASE / "inputs").as_posix(): path for path in (BASE / "inputs").rglob("*") if path.is_file()}
-        self.assertEqual(set(copied), set(expected))
-        self.assertEqual(len(copied), 16)
+        self.assertEqual(set(copied), required)
         for relative, path in copied.items():
-            self.assertEqual(hashlib.sha256(path.read_bytes()).digest(), hashlib.sha256(expected[relative].read_bytes()).digest(), relative)
+            source_path = ROOT / "FADS-2026" / "source" / relative
+            self.assertEqual(hashlib.sha256(path.read_bytes()).digest(), hashlib.sha256(source_path.read_bytes()).digest(), relative)
         self.assertEqual({path.name for path in CODE.iterdir() if path.is_file()}, {"build_report.py", "requirements.txt"})
         self.assertEqual({path.name for path in (BASE / "output").iterdir() if path.is_file()}, {"FADS_2026_Single_Sheet_Report.xlsx"})
         delivered = openpyxl.load_workbook(self.delivered, data_only=True)
@@ -191,12 +200,8 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
         finally:
             delivered.close()
 
-    def test_gui_launcher_and_individual_market_override(self):
-        # --gui/--web on this standalone code delegates to the previous GUI, preselected to single-sheet.
-        with patch("build_report._launch_previous_gui", return_value=0) as launch:
-            self.assertEqual(main(["--web", "--no-browser", "--port", "8123"]), 0)
-        launch.assert_called_once_with(web=True, host="127.0.0.1", port=8123, open_browser=False)
-        # GUI market overrides may be individual files in different folders.
+    def test_individual_market_override(self):
+        # Market overrides may be individual files in different folders.
         explicit = Path(self.temp.name) / "custom-stock.xlsx"
         explicit.write_bytes(b"placeholder")
         self.assertEqual(market_path(BASE / "inputs", None, "US_Stock_History.xlsx", explicit), explicit.resolve())
@@ -216,7 +221,7 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
         finally:
             wb.close()
         with self.assertRaisesRegex(ReportError, "must not overwrite"):
-            build_report(output=self.original_path)
+            build_report(output=BASE / "inputs" / "broker" / "report.xlsx")
         self.assertEqual(hashlib.sha256(self.original_path.read_bytes()).digest(), original_hash)
 
 
