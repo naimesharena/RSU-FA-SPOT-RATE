@@ -84,6 +84,8 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
             for col in range(1, 41):
                 if col == 31:  # AE: prior-workbook reference only; bundled folder has no prior workbook, so AE stays blank
                     continue
+                if col == 9 and row in (7, 12):  # I7/I12: Purchase Date FMV basis (not the original workbook's Est. Cost Basis)
+                    continue
                 expected = main.cell(row, col).value
                 actual = self.ws.cell(row, col).value
                 if isinstance(expected, (int, float)) and not isinstance(expected, bool):
@@ -107,6 +109,9 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
         self.assert_number(self.ws["AH8"].value, 7633.590002)
         self.assert_number(self.ws["W8"].value, 186.185122)
         self.assert_number(self.ws["P12"].value, 15645271.999874122)
+        # AMD-H cost uses Purchase Date FMV only (two lots differ from Est. Cost Basis); FMV/total unchanged.
+        self.assert_number(self.ws["I7"].value, 9504652.848834002)
+        self.assert_number(self.ws["I12"].value, 11969485.654373638)
         for row in (7, 8, 9):
             self.assertIsNone(self.ws.cell(row, 31).value)  # AE blank without a prior workbook
             self.assertEqual(self.ws.cell(row, 32).value, main.cell(row, 32).value)  # AF historical SBI dates
@@ -170,9 +175,9 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
         self.assertEqual(self.fws["M7"].value, '=IF(COUNT(AQ7,Y7)=2,AQ7*Y7,"")')
         self.assertIn("SUM(I17,I18", self.fws["I7"].value)
         self.assertIn("SUM(O17,O18", self.fws["O7"].value)
-        self.assert_number(self.ws["AP7"].value, 99316.845)
+        self.assert_number(self.ws["AP7"].value, 100414.38)
         self.assert_number(self.ws["AQ7"].value, 133937.145)
-        self.assert_number(self.ws["AO7"].value, 148.45567264573992)
+        self.assert_number(self.ws["AO7"].value, 150.0962331838565)
         for row in range(17, 37):
             self.assert_number(self.ws.cell(row, 13).value, self.ws.cell(row, 43).value * self.ws.cell(row, 25).value, places=2)
             self.assert_number(self.ws.cell(row, 15).value, max(self.ws.cell(row, 9).value, self.ws.cell(row, 13).value), places=2)
@@ -377,8 +382,8 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
             wb = openpyxl.Workbook()
             ws = wb.active
             ws.title = "Sellable"
-            ws.append(["Record Type", "Symbol", "Date Acquired", "Sellable Qty.", "Est. Cost Basis (per share):", "Grant Number"])
-            ws.append(["Grant", ticker, date(2025, 1, 15), 75.924, 300, "G1"])  # fractional shares (RSU)
+            ws.append(["Record Type", "Symbol", "Date Acquired", "Sellable Qty.", "Purchase Date FMV", "Est. Cost Basis (per share):", "Grant Number"])
+            ws.append(["Grant", ticker, date(2025, 1, 15), 75.924, 300, 999, "G1"])  # fractional shares; FMV (300) must win over Est. (999)
             wb.save(path)
             wb.close()
             return path
@@ -392,6 +397,7 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
         group = result["groups"][0]
         self.assertEqual(group["issuer"], "ADBE")  # fallback issuer = ticker for non-AMD/QCOM
         self.assertAlmostEqual(group["qty"], 75.924)  # fractional quantity survives rendering/KPI text
+        self.assertAlmostEqual(group["cost"], 75.924 * 300 * 94.6543)  # Purchase Date FMV only, converted at RBI rate
         self.assertIsNotNone(group["asset"])
         self.assertAlmostEqual(group["asset"], max(group["cost"], group["vii"]))
         # A ticker with no sheet in the provided stock workbook fails with guidance, not a silent skip.

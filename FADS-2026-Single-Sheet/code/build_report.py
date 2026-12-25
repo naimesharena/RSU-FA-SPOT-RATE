@@ -326,7 +326,7 @@ def parse_lots(paths, prior, warnings):
                             per_share = num(field(values, index, "Proceeds Per Share", "Sale Price", "Sale Price Per Share"))
                             proceeds = per_share * qty if per_share is not None else None
                     else:
-                        basis = first_num(field(values, index, "Est. Cost Basis (per share):", "Purchase Date FMV", "Purchase Price"))
+                        basis = first_num(field(values, index, "Purchase Date FMV"))
                     grant = str(field(values, index, "Grant Number", "Order Number", "Grant") or "").strip()
                     if sheet == "glexpanded" and str(field(values, index, "Grant Number") or "").strip() == "--":
                         grant = "--"
@@ -506,7 +506,7 @@ def lot_cost_basis(lot):
     if normalize(lot.get("sheet")) == "glexpanded":
         return "G&L – Adjusted Cost Basis Per Share"
     if normalize(lot.get("sheet")) == "sellable":
-        return "ByStatus – Est. Cost Basis (per share)"
+        return "ByStatus – Purchase Date FMV"
     return "Broker basis"
 
 
