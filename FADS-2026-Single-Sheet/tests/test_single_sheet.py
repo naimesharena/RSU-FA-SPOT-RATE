@@ -46,8 +46,9 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
     def test_one_sheet_same_rows_columns_and_local_formulas(self):
         self.assertEqual(self.values.sheetnames, [SHEET])
         self.assertEqual(self.ws.sheet_state, "visible")
-        self.assertEqual(self.ws.dimensions, "A1:AN13")
-        self.assertEqual((self.ws.max_row, self.ws.max_column), (13, 40))
+        # Form 1 summary remains rows 1-13; transaction-wise detail expands below it.
+        self.assertEqual(self.ws.dimensions, "A1:AN37")
+        self.assertEqual((self.ws.max_row, self.ws.max_column), (37, 40))
         self.assertEqual(self.fws.freeze_panes, "D7")
         self.assertEqual(self.fws.auto_filter.ref, "A6:AN10")
         self.assertEqual(list(self.fws.tables), [])
@@ -57,6 +58,8 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
             self.assertFalse(any(name.startswith("xl/externalLinks/") for name in archive.namelist()))
         self.assertTrue(all(self.ws.cell(11, col).value in (None, "") for col in range(1, 41)))
         self.assertTrue(str(self.ws["A13"].value).startswith("Default (ix) is the sum of per-lot higher-of values"))
+        self.assertTrue(str(self.ws["A15"].value).startswith("TRANSACTION-WISE DETAILS"))
+        self.assertEqual(self.ws.cell(16, 11).value, self.ws.cell(6, 11).value)  # repeated year header
         formulas = 0
         for row in self.fws.iter_rows():
             for cell in row:
@@ -98,6 +101,41 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
             self.assertEqual(self.ws.cell(row, 32).value, main.cell(row, 32).value)  # AF historical SBI dates
             self.assertEqual(self.ws.cell(row, 40).value, main.cell(row, 40).value)  # AN sources
 
+    def test_transaction_wise_year_expansion(self):
+        def as_date(value):
+            return value.date() if isinstance(value, datetime) else value
+
+        def expected_fy(value):
+            start = value.year if value.month >= 4 else value.year - 1
+            return f"{start}-{(start + 1) % 100:02d}"
+
+        self.assertEqual(len(self.result["detail_lots"]), 21)
+        for row in range(17, 38):
+            acq = as_date(self.ws.cell(row, 10).value)
+            self.assertIsNotNone(acq, row)
+            # Column K (and AK) now show the previous year of that single transaction.
+            self.assertEqual(self.ws.cell(row, 11).value, expected_fy(acq), row)
+            self.assertEqual(self.ws.cell(row, 37).value, self.ws.cell(row, 11).value, row)
+        self.assertEqual(self.ws.cell(17, 1).value, "AMD-01")
+        self.assertEqual((self.ws.cell(17, 4).value, as_date(self.ws.cell(17, 10).value), self.ws.cell(17, 11).value), (150, date(2023, 8, 15), "2023-24"))
+        self.assertEqual(self.ws.cell(19, 11).value, "2024-25")
+        self.assertEqual(self.ws.cell(23, 11).value, "2025-26")
+        self.assertEqual(as_date(self.ws.cell(28, 33).value), date(2025, 8, 13))  # AMD-S sale date (AG)
+        self.assert_number(self.ws.cell(28, 34).value, 7633.590002)               # sale proceeds (AH)
+        self.assert_number(self.ws.cell(28, 23).value, 186.185122)                # sale price/share (W)
+        self.assertEqual(self.ws.cell(29, 11).value, "2020-21")
+        self.assertEqual(as_date(self.ws.cell(29, 33).value), date(2026, 5, 13))  # QCOM sale after cutoff
+        self.assertIn("still held", self.ws.cell(29, 38).value)
+        self.assertEqual((self.ws.cell(35, 11).value, self.ws.cell(36, 11).value), ("2022-23", "2022-23"))
+        # Excluded post-cutoff acquisition is shown for completeness but has no Form 1 amounts.
+        self.assertEqual((self.ws.cell(37, 1).value, self.ws.cell(37, 4).value, self.ws.cell(37, 11).value), ("AMD-21", 16, "2026-27"))
+        for col in (9, 13, 15, 16):
+            self.assertIsNone(self.ws.cell(37, col).value)
+        self.assertIn("excluded", self.ws.cell(37, 38).value)
+        # In-scope transaction rows tie back to the Form 1 summary totals.
+        self.assert_number(sum(self.ws.cell(r, 4).value or 0 for r in range(17, 37)), self.ws["D12"].value)
+        self.assert_number(sum(self.ws.cell(r, 16).value or 0 for r in range(17, 37)), self.ws["P12"].value)
+
     def test_copied_inputs_simple_code_and_delivered_workbook(self):
         expected = {path.relative_to(ROOT / "FADS-2026" / "source").as_posix(): path for path in (ROOT / "FADS-2026" / "source").rglob("*") if path.is_file()}
         copied = {path.relative_to(BASE / "inputs").as_posix(): path for path in (BASE / "inputs").rglob("*") if path.is_file()}
@@ -110,7 +148,7 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
         delivered = openpyxl.load_workbook(self.delivered, data_only=True)
         try:
             self.assertEqual(delivered.sheetnames, [SHEET])
-            self.assertEqual(delivered[SHEET].dimensions, "A1:AN13")
+            self.assertEqual(delivered[SHEET].dimensions, "A1:AN37")
             self.assert_number(delivered[SHEET]["P12"].value, 15645271.999874122)
         finally:
             delivered.close()
@@ -122,9 +160,10 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
         wb = openpyxl.load_workbook(existing, data_only=True)
         try:
             self.assertEqual(wb.sheetnames, [SHEET])
-            self.assertEqual(wb[SHEET].dimensions, "A1:AN13")
+            self.assertEqual(wb[SHEET].dimensions, "A1:AN37")
             self.assert_number(wb[SHEET]["P12"].value, 15645271.999874122)
             self.assertEqual(len(result["lots"]), 21)
+            self.assertEqual(len(result["detail_lots"]), 21)
             self.assertEqual(len(result["groups"]), 3)
         finally:
             wb.close()
