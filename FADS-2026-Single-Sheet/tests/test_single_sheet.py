@@ -233,7 +233,9 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
 
         class Widget:
             def __init__(self, *args, **kwargs):
-                self.options = dict(kwargs)
+                self.options = dict(kwargs); self.children = []; self.items = {}; self.tabs = {}; self.parent = None
+                if args and isinstance(args[0], Widget):
+                    self.parent = args[0]; self.parent.children.append(self)
             def configure(self, **kwargs):
                 self.options.update(kwargs)
             def config(self, **kwargs):
@@ -250,6 +252,18 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
                 return self
             def focus_set(self):
                 return self
+            def columnconfigure(self, *args, **kwargs):
+                pass
+            def rowconfigure(self, *args, **kwargs):
+                pass
+            def winfo_children(self):
+                return list(self.children)
+            def destroy(self):
+                for child in list(self.children):
+                    child.destroy()
+                self.children.clear()
+                if self.parent and self in self.parent.children:
+                    self.parent.children.remove(self)
             def after(self, *args):
                 return 1
             def title(self, value):
@@ -260,13 +274,62 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
                 pass
             def mainloop(self):
                 pass
+            def create_window(self, *args, **kwargs):
+                return 1
+            def itemconfigure(self, *args, **kwargs):
+                pass
+            def bbox(self, *args):
+                return (0, 0, 0, 0)
+            def yview(self, *args):
+                pass
+            def add(self, tab, **kwargs):
+                self.tabs[tab] = kwargs
+            def tab(self, tab, **kwargs):
+                if kwargs:
+                    self.tabs.setdefault(tab, {}).update(kwargs)
+                return self.tabs.get(tab, {})
+            def select(self, tab):
+                self.selected_tab = tab
+            def heading(self, *args, **kwargs):
+                pass
+            def column(self, *args, **kwargs):
+                pass
+            def get_children(self):
+                return list(self.items)
+            def exists(self, iid):
+                return iid in self.items
+            def insert(self, parent, index, iid=None, values=None, **kwargs):
+                self.items[iid] = values
+            def delete(self, iid):
+                self.items.pop(iid, None)
+            def selection(self):
+                return []
+            def get(self):
+                var = self.options.get("textvariable")
+                return var.get() if var else ""
+            def set(self, value):
+                var = self.options.get("textvariable")
+                if var:
+                    var.set(value)
+
+        class Style:
+            def __init__(self, *args):
+                pass
+            def theme_use(self, *args):
+                pass
+            def configure(self, *args, **kwargs):
+                pass
+            def map(self, *args, **kwargs):
+                pass
 
         tk = types.ModuleType("tkinter")
         tk.Tk = Widget
+        tk.Canvas = Widget
         tk.StringVar = Var
         ttk = types.ModuleType("tkinter.ttk")
-        for name in ("Frame", "Label", "Button", "Entry", "Separator"):
+        for name in ("Frame", "Label", "Button", "Entry", "Separator", "Notebook", "Treeview", "Scrollbar", "Combobox"):
             setattr(ttk, name, Widget)
+        ttk.Style = Style
         tk.ttk = ttk
         filedialog = types.ModuleType("tkinter.filedialog")
         messagebox = types.ModuleType("tkinter.messagebox")
@@ -277,11 +340,18 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
             app = module.SingleSheetApp()
         self.assertIn("Single-Sheet", app.window_title)
         self.assertEqual(app.holder.get(), "DEEPAK KUMAR SINGH")
-        self.assertEqual(Path(app.input_dir.get()), BASE / "inputs")
+        self.assertEqual(Path(app.source.get()), BASE / "inputs")
         self.assertEqual(Path(app.output.get()), BASE / "output" / "FADS_2026_Single_Sheet_Report.xlsx")
         self.assertEqual(app.open_button["state"], "disabled")
+        self.assertEqual(len(app.trees["gl"].get_children()), 2)
+        self.assertEqual(len(app.trees["holdings"].get_children()), 2)
+        self.assertEqual(len(app.trees["pdf"].get_children()), 0)
+        self.assertEqual([row[0] for row in app.map_rows], ["AMD", "QCOM"])
+        self.assertEqual(app._mapping(), {"AMD": "AMD", "QCOM": "QCOM"})
+        self.assertEqual(Path(app.market["stock"].get()).name, "US_Stock_History.xlsx")
+        self.assertEqual(Path(app.market["rbi"].get()).name, "RBI_USD.xlsx")
         payload = app._payload()
-        self.assertEqual(set(payload), {"holder", "input_dir", "market_dir", "output"})
+        self.assertTrue({"holder", "input_dir", "output", "market"} <= set(payload))
         # The GUI backend generates the same one-sheet workbook.
         output = Path(self.temp.name) / "gui.xlsx"
         result = module.generate_report({**payload, "output": str(output)})

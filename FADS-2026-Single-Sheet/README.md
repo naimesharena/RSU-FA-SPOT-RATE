@@ -17,7 +17,7 @@ folder in this repository.
 - **Stock data (required):** `inputs/market/US_Stock_History.xlsx` — daily low/high/close per ticker
 - **Exchange data (required):** `inputs/market/RBI_USD.xlsx` (RBI reference rates),
   `inputs/market/SBI_TT_BUY_USD.xlsx` (SBI TT BUY, historical columns)
-- **Windows launchers:** `Run-GUI.bat` (open `run_app.py` GUI window), `Run-Report.bat` (generate via CLI, window stays open)
+- **Windows launcher:** `Run-GUI.bat` (open the `run_app.py` GUI window)
 - **Output:** `output/FADS_2026_Single_Sheet_Report.xlsx`
 - **Verification:** `tests/test_single_sheet.py`
 
@@ -51,13 +51,17 @@ sheet into `inputs/previous/` and re-run.)
 python run_app.py
 ```
 
-…or on Windows double-click **`Run-GUI.bat`**. The GUI window lets you
-set the holder, input folder, optional market override folder and output
-file, then click **Generate single-sheet report**. Do not double-click
+…or on Windows double-click **`Run-GUI.bat`**. The GUI has the same
+layout as the previous FADS GUI — (1) holder, source folder and output
+file; (2) stock/RBI/SBI market workbooks with Browse and Reset; (3)
+ticker-to-stock-sheet mapping discovered from the source folder; (4)
+transaction file tabs (G&L Sales, ByStatus Holdings, PDF Statements,
+Prior workbook, Other/lots) — but only the single-sheet mode. Click
+**Generate new Excel working file** at the bottom. Do not double-click
 `code/build_report.py` expecting a window: it is the command-line
-generator, so the terminal opens and closes at once. Double-click
-**`Run-Report.bat`** instead to generate from the CLI in a terminal
-window that stays open. Both launchers work with this folder alone.
+generator, so the terminal opens and closes at once. To generate from
+the CLI in a terminal that stays open, open a terminal yourself and run
+the command below. The GUI works with this folder alone.
 
 From a terminal in this folder (command-line generation):
 
