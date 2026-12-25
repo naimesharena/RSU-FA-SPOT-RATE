@@ -9,14 +9,15 @@ folder in this repository.
 
 ## Contents — only the required files
 
-- **Code:** `code/build_report.py` (one Python file), `code/requirements.txt`
+- **Code:** `code/build_report.py` (the generator), `code/requirements.txt`
+- **GUI:** `run_app.py` (launcher, like the previous GUI) + `gui.py` (Tkinter window) — both in this folder
 - **Broker lots (required):** `inputs/broker/`
   - `Amd_G&L_Expanded.xlsx`, `Qualcomm_G&L_Expanded.xlsx` — sale/lot transactions
   - `ByStatus_expanded_amd_holding.xlsx`, `ByStatus_expanded_qualcomm_holding.xlsx` — open holdings lots
 - **Stock data (required):** `inputs/market/US_Stock_History.xlsx` — daily low/high/close per ticker
 - **Exchange data (required):** `inputs/market/RBI_USD.xlsx` (RBI reference rates),
   `inputs/market/SBI_TT_BUY_USD.xlsx` (SBI TT BUY, historical columns)
-- **Windows launchers:** `Run-Report.bat` (generate, window stays open), `Run-GUI.bat` (open the previous GUI in Single-sheet mode)
+- **Windows launchers:** `Run-GUI.bat` (open `run_app.py` GUI window), `Run-Report.bat` (generate via CLI, window stays open)
 - **Output:** `output/FADS_2026_Single_Sheet_Report.xlsx`
 - **Verification:** `tests/test_single_sheet.py`
 
@@ -44,15 +45,21 @@ sheet into `inputs/previous/` and re-run.)
 
 ## Run
 
-**Windows (double-click):** do not double-click `code/build_report.py` —
-it is a command-line script, so the terminal opens and closes at once.
-Instead double-click **`Run-GUI.bat`** in this folder to open the GUI
-window (Single-sheet mode), or **`Run-Report.bat`** to generate the
-report in a terminal window that stays open so you can read the result.
-(`Run-GUI.bat` needs the sibling `FADS-2026/` folder, as in the repository;
-`Run-Report.bat` works with this folder alone.)
+**GUI window (recommended):** run the launcher in this folder —
 
-From a terminal in this folder:
+```bash
+python run_app.py
+```
+
+…or on Windows double-click **`Run-GUI.bat`**. The GUI window lets you
+set the holder, input folder, optional market override folder and output
+file, then click **Generate single-sheet report**. Do not double-click
+`code/build_report.py` expecting a window: it is the command-line
+generator, so the terminal opens and closes at once. Double-click
+**`Run-Report.bat`** instead to generate from the CLI in a terminal
+window that stays open. Both launchers work with this folder alone.
+
+From a terminal in this folder (command-line generation):
 
 ```bash
 python -m pip install -r code/requirements.txt

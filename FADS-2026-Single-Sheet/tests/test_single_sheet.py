@@ -1,10 +1,15 @@
 import hashlib
+import importlib.util
+import io
 import sys
 import tempfile
+import types
 import unittest
 import zipfile
+from contextlib import redirect_stdout
 from datetime import date, datetime
 from pathlib import Path
+from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 
@@ -207,6 +212,86 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
         explicit = Path(self.temp.name) / "custom-stock.xlsx"
         explicit.write_bytes(b"placeholder")
         self.assertEqual(market_path(BASE / "inputs", None, "US_Stock_History.xlsx", explicit), explicit.resolve())
+
+    def test_gui_defaults_payload_and_generation(self):
+        # run_app.py is the entry point (like the previous GUI launcher).
+        run_spec = importlib.util.spec_from_file_location("fads_single_run_app", BASE / "run_app.py")
+        run_module = importlib.util.module_from_spec(run_spec)
+        run_spec.loader.exec_module(run_module)
+        self.assertTrue(callable(run_module.main))
+        with redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as caught:
+            run_module.main(["--help"])
+        self.assertEqual(caught.exception.code, 0)
+
+        class Var:
+            def __init__(self, value=None, **kwargs):
+                self.value = value
+            def get(self):
+                return self.value
+            def set(self, value):
+                self.value = value
+
+        class Widget:
+            def __init__(self, *args, **kwargs):
+                self.options = dict(kwargs)
+            def configure(self, **kwargs):
+                self.options.update(kwargs)
+            def config(self, **kwargs):
+                self.configure(**kwargs)
+            def __getitem__(self, key):
+                return self.options.get(key)
+            def __setitem__(self, key, value):
+                self.options[key] = value
+            def pack(self, **kwargs):
+                return self
+            def grid(self, **kwargs):
+                return self
+            def bind(self, *args):
+                return self
+            def focus_set(self):
+                return self
+            def after(self, *args):
+                return 1
+            def title(self, value):
+                self.window_title = value
+            def geometry(self, value):
+                self.window_geometry = value
+            def minsize(self, *args):
+                pass
+            def mainloop(self):
+                pass
+
+        tk = types.ModuleType("tkinter")
+        tk.Tk = Widget
+        tk.StringVar = Var
+        ttk = types.ModuleType("tkinter.ttk")
+        for name in ("Frame", "Label", "Button", "Entry", "Separator"):
+            setattr(ttk, name, Widget)
+        tk.ttk = ttk
+        filedialog = types.ModuleType("tkinter.filedialog")
+        messagebox = types.ModuleType("tkinter.messagebox")
+        spec = importlib.util.spec_from_file_location("fads_single_gui_test", BASE / "gui.py")
+        module = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, {"tkinter": tk, "tkinter.ttk": ttk, "tkinter.filedialog": filedialog, "tkinter.messagebox": messagebox}):
+            spec.loader.exec_module(module)
+            app = module.SingleSheetApp()
+        self.assertIn("Single-Sheet", app.window_title)
+        self.assertEqual(app.holder.get(), "DEEPAK KUMAR SINGH")
+        self.assertEqual(Path(app.input_dir.get()), BASE / "inputs")
+        self.assertEqual(Path(app.output.get()), BASE / "output" / "FADS_2026_Single_Sheet_Report.xlsx")
+        self.assertEqual(app.open_button["state"], "disabled")
+        payload = app._payload()
+        self.assertEqual(set(payload), {"holder", "input_dir", "market_dir", "output"})
+        # The GUI backend generates the same one-sheet workbook.
+        output = Path(self.temp.name) / "gui.xlsx"
+        result = module.generate_report({**payload, "output": str(output)})
+        self.assertAlmostEqual(sum(g["asset"] for g in result["groups"]), 15645271.999874122)
+        wb = openpyxl.load_workbook(output, data_only=True)
+        try:
+            self.assertEqual(wb.sheetnames, [SHEET])
+            self.assertEqual(wb[SHEET].dimensions, "A1:AQ37")
+        finally:
+            wb.close()
 
     def test_existing_layout_and_original_protection(self):
         original_hash = hashlib.sha256(self.original_path.read_bytes()).digest()
