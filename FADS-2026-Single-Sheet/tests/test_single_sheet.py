@@ -378,7 +378,7 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
             ws = wb.active
             ws.title = "Sellable"
             ws.append(["Record Type", "Symbol", "Date Acquired", "Sellable Qty.", "Est. Cost Basis (per share):", "Grant Number"])
-            ws.append(["Grant", ticker, date(2025, 1, 15), 10, 300, "G1"])
+            ws.append(["Grant", ticker, date(2025, 1, 15), 75.924, 300, "G1"])  # fractional shares (RSU)
             wb.save(path)
             wb.close()
             return path
@@ -391,6 +391,7 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
         self.assertEqual([g["id"] for g in result["groups"]], ["ADBE-H"])
         group = result["groups"][0]
         self.assertEqual(group["issuer"], "ADBE")  # fallback issuer = ticker for non-AMD/QCOM
+        self.assertAlmostEqual(group["qty"], 75.924)  # fractional quantity survives rendering/KPI text
         self.assertIsNotNone(group["asset"])
         self.assertAlmostEqual(group["asset"], max(group["cost"], group["vii"]))
         # A ticker with no sheet in the provided stock workbook fails with guidance, not a silent skip.

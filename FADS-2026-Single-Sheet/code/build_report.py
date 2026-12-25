@@ -773,7 +773,7 @@ def build_report(holder=DEFAULT_HOLDER, input_dir=None, output=None, output_dir=
     held_text = " + ".join(held_parts)
     ws.merge_range(2, 0, 2, 3, f"VALUATION DATE  |  {fmt_date(VALUATION)}", f["kpi"])
     ws.merge_range(2, 4, 2, 7, f"RBI USD/INR  |  ₹{fx['rate']:g} • {fmt_date(fx['date'])}", f["kpi"])
-    ws.merge_range(2, 8, 2, 11, f"HELD AT CUTOFF  |  {held_text} = {sum(int(part.rsplit(' ', 1)[1]) for part in held_parts) if held_parts else 0:g} shares", f["kpi"])
+    ws.merge_range(2, 8, 2, 11, f"HELD AT CUTOFF  |  {held_text} = {sum(float(part.rsplit(' ', 1)[1]) for part in held_parts) if held_parts else 0:g} shares", f["kpi"])
     ws.merge_range(2, 12, 2, 15, "", f["kpi"])
     write_formula(ws, 2, 12, f'="WORKING TOTAL  |  ₹"&TEXT(P{total_row},"#,##0.00")', f["kpi"],
                   f"WORKING TOTAL  |  ₹{total_asset:,.2f}" if total_asset is not None else "WORKING TOTAL  |  incomplete")
