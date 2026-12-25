@@ -47,19 +47,22 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
         self.assertEqual(self.values.sheetnames, [SHEET])
         self.assertEqual(self.ws.sheet_state, "visible")
         # Form 1 summary remains rows 1-13; transaction-wise detail expands below it.
-        self.assertEqual(self.ws.dimensions, "A1:AN37")
-        self.assertEqual((self.ws.max_row, self.ws.max_column), (37, 40))
+        # Columns AO:AQ are the added Rule 3 verify workings.
+        self.assertEqual(self.ws.dimensions, "A1:AQ37")
+        self.assertEqual((self.ws.max_row, self.ws.max_column), (37, 43))
         self.assertEqual(self.fws.freeze_panes, "D7")
-        self.assertEqual(self.fws.auto_filter.ref, "A6:AN10")
+        self.assertEqual(self.fws.auto_filter.ref, "A6:AQ10")
         self.assertEqual(list(self.fws.tables), [])
         self.assertEqual(len(self.formulas._external_links), 0)
         with zipfile.ZipFile(self.path) as archive:
             self.assertIsNone(archive.testzip())
             self.assertFalse(any(name.startswith("xl/externalLinks/") for name in archive.namelist()))
-        self.assertTrue(all(self.ws.cell(11, col).value in (None, "") for col in range(1, 41)))
+        self.assertTrue(all(self.ws.cell(11, col).value in (None, "") for col in range(1, 44)))
         self.assertTrue(str(self.ws["A13"].value).startswith("Default (ix) is the sum of per-lot higher-of values"))
         self.assertTrue(str(self.ws["A15"].value).startswith("TRANSACTION-WISE DETAILS"))
         self.assertEqual(self.ws.cell(16, 11).value, self.ws.cell(6, 11).value)  # repeated year header
+        self.assertEqual(self.ws["AO5"].value, "VERIFY • RULE 3 WORKINGS")
+        self.assertTrue(str(self.ws["AO6"].value).startswith("VERIFY • Cost basis"))
         formulas = 0
         for row in self.fws.iter_rows():
             for cell in row:
@@ -136,6 +139,40 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
         self.assert_number(sum(self.ws.cell(r, 4).value or 0 for r in range(17, 37)), self.ws["D12"].value)
         self.assert_number(sum(self.ws.cell(r, 16).value or 0 for r in range(17, 37)), self.ws["P12"].value)
 
+    def test_rule3_verify_columns_and_formulas(self):
+        # Verify helpers AO:AQ exist in both the summary header (row 6) and detail header (row 16).
+        for header_row in (6, 16):
+            self.assertEqual([str(self.fws.cell(header_row, col).value).startswith("VERIFY •") for col in (41, 42, 43)], [True, True, True])
+        # Transaction row workings: AP = D*AO, AQ = D*W, I = AP*Y, M = AQ*Y, O = MAX(I,M).
+        self.assertEqual(self.fws["AP17"].value, '=IF(COUNT(D17,AO17)=2,D17*AO17,"")')
+        self.assertEqual(self.fws["AQ17"].value, '=IF(COUNT(D17,W17)=2,D17*W17,"")')
+        self.assertEqual(self.fws["I17"].value, '=IF(COUNT(AP17,Y17)=2,AP17*Y17,"")')
+        self.assertEqual(self.fws["M17"].value, '=IF(COUNT(AQ17,Y17)=2,AQ17*Y17,"")')
+        self.assertEqual(self.fws["O17"].value, '=IF(COUNT(I17,M17)=2,MAX(I17,M17),"")')
+        self.assert_number(self.ws["AO17"].value, 111.35)
+        self.assert_number(self.ws["AP17"].value, 16702.5)
+        self.assert_number(self.ws["AQ17"].value, 30030.75)
+        self.assert_number(self.ws["M17"].value, self.ws["AQ17"].value * self.ws["Y17"].value, places=2)
+        self.assert_number(self.ws["O17"].value, max(self.ws["I17"].value, self.ws["M17"].value), places=2)
+        # Sold lot: W is the actual sale price/share, so AQ = sale proceeds USD and M converts it at RBI Y.
+        self.assertEqual(self.fws["M28"].value, '=IF(COUNT(AQ28,Y28)=2,AQ28*Y28,"")')
+        self.assert_number(self.ws["AQ28"].value, 7633.590002)
+        self.assert_number(self.ws["M28"].value, 722552.1181263087)
+        # Summary M is AQ*Y on the summary row; summary I and O sum the transaction rows below.
+        self.assertEqual(self.fws["M7"].value, '=IF(COUNT(AQ7,Y7)=2,AQ7*Y7,"")')
+        self.assertIn("SUM(I17,I18", self.fws["I7"].value)
+        self.assertIn("SUM(O17,O18", self.fws["O7"].value)
+        self.assert_number(self.ws["AP7"].value, 99316.845)
+        self.assert_number(self.ws["AQ7"].value, 133937.145)
+        self.assert_number(self.ws["AO7"].value, 148.45567264573992)
+        for row in range(17, 37):
+            self.assert_number(self.ws.cell(row, 13).value, self.ws.cell(row, 43).value * self.ws.cell(row, 25).value, places=2)
+            self.assert_number(self.ws.cell(row, 15).value, max(self.ws.cell(row, 9).value, self.ws.cell(row, 13).value), places=2)
+        # Excluded lot has reference helpers only; I/M/O stay blank and are not formulas.
+        for col in (9, 13, 15):
+            self.assertIsNone(self.ws.cell(37, col).value)
+            self.assertNotEqual(self.fws.cell(37, col).data_type, "f")
+
     def test_copied_inputs_simple_code_and_delivered_workbook(self):
         expected = {path.relative_to(ROOT / "FADS-2026" / "source").as_posix(): path for path in (ROOT / "FADS-2026" / "source").rglob("*") if path.is_file()}
         copied = {path.relative_to(BASE / "inputs").as_posix(): path for path in (BASE / "inputs").rglob("*") if path.is_file()}
@@ -148,7 +185,7 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
         delivered = openpyxl.load_workbook(self.delivered, data_only=True)
         try:
             self.assertEqual(delivered.sheetnames, [SHEET])
-            self.assertEqual(delivered[SHEET].dimensions, "A1:AN37")
+            self.assertEqual(delivered[SHEET].dimensions, "A1:AQ37")
             self.assert_number(delivered[SHEET]["P12"].value, 15645271.999874122)
         finally:
             delivered.close()
@@ -160,7 +197,7 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
         wb = openpyxl.load_workbook(existing, data_only=True)
         try:
             self.assertEqual(wb.sheetnames, [SHEET])
-            self.assertEqual(wb[SHEET].dimensions, "A1:AN37")
+            self.assertEqual(wb[SHEET].dimensions, "A1:AQ37")
             self.assert_number(wb[SHEET]["P12"].value, 15645271.999874122)
             self.assertEqual(len(result["lots"]), 21)
             self.assertEqual(len(result["detail_lots"]), 21)

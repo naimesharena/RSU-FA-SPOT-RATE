@@ -11,11 +11,13 @@ This folder is an isolated copy for **DEEPAK KUMAR SINGH**. The original workboo
 - **Copied inputs:** `inputs/broker/`, `inputs/market/`, `inputs/previous/`
 - **Verification:** `tests/test_single_sheet.py`
 
-The workbook uses the **same 40 columns** as the original `Form 1 Stocks` sheet. For the bundled DEEPAK inputs the Form 1 summary at the top uses the same **rows 1–13**: titles/KPIs, headers, 3 Form 1 groups, `NEW-01`, blank row, TOTAL and closing note.
+The Form 1 columns are the original **A:AN (40 columns)**. For the bundled DEEPAK inputs the Form 1 summary at the top uses the same **rows 1–13**: titles/KPIs, headers, 3 Form 1 groups, `NEW-01`, blank row, TOTAL and closing note.
 
-Below that summary, on the same worksheet, the grouped years are expanded **transaction-wise** (rows 15–37, same 40 columns): one row per lot with its single acquisition date in J and that transaction’s own previous year in K/AK, plus quantity, cost, market/FMV/asset values, stock/RBI/SBI dates and sale details where applicable. The post-cutoff AMD acquisition is shown at the end with blank Form 1 amounts and an “excluded” note. No other sheets are included, and the full stock/RBI/SBI histories are not copied into the workbook.
+Below that summary, on the same worksheet, the grouped years are expanded **transaction-wise** (rows 15–37): one row per lot with its single acquisition date in J and that transaction’s own previous year in K/AK, plus quantity, cost, market/FMV/asset values, stock/RBI/SBI dates and sale details where applicable. The post-cutoff AMD acquisition is shown at the end with blank Form 1 amounts and an “excluded” note. No other sheets are included, and the full stock/RBI/SBI histories are not copied into the workbook.
 
-Group totals are calculated by the generator from the broker, prior-workbook and market inputs. Derived columns that can be calculated within the sheet remain Excel formulas (for example `P = MAX(I,M,O)`, `W`, `AC`, `AD`, `AJ`, status and the TOTAL row). The bundled total is **₹15,645,272.00**.
+Three verify columns (**AO:AQ**) are added on the right so Rule 3 can be checked in Excel: AO = cost basis USD/share, AP = cost basis total USD, AQ = market/sale value USD. The formulas are: transaction AQ = D×W, AP = D×AO, I = AP×Y, **M (Rule 3(1)(c)(I)) = AQ×Y**, **O (FMV) = MAX(I,M)** per transaction; summary M = summary AQ×Y and summary I/O sum the transaction rows for that group.
+
+Group totals are calculated by the generator from the broker, prior-workbook and market inputs, and the verify columns above show the workings in the sheet. Derived columns remain Excel formulas (for example `P = MAX(I,M,O)`, `W`, `AC`, `AD`, `AJ`, status and the TOTAL row). The bundled total is **₹15,645,272.00**.
 
 The statement PDFs in `inputs/broker/` are retained as evidence copies. The simplified generator reads the expanded broker spreadsheets for lots, the prior workbook’s `FA VALUATION` sheet for the AE reference column, and the stock/RBI/SBI workbooks for the actual quote/FX dates shown on the Form 1 sheet. It supports AMD and QCOM, which are the tickers in the bundled inputs.
 
@@ -49,4 +51,4 @@ Use `--output` or `--output-dir` to choose a separate output location. `--market
 python -m unittest discover -s FADS-2026-Single-Sheet/tests -p 'test_*.py' -v
 ```
 
-The tests generate a temporary workbook, check that it has exactly one `Form 1 Stocks` worksheet at `A1:AN37`, compare the summary numeric/date values with the original Form 1 sheet, verify the transaction-wise year expansion and totals, and confirm that the 16 copied inputs are byte-identical to the original source copies.
+The tests generate a temporary workbook, check that it has exactly one `Form 1 Stocks` worksheet at `A1:AQ37`, compare the summary numeric/date values with the original Form 1 sheet, verify the AO:AQ Rule 3 formulas and transaction-wise year expansion, and confirm that the 16 copied inputs are byte-identical to the original source copies.

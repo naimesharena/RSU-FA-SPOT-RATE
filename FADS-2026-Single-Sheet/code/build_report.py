@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Build the simplified one-worksheet FADS 2026 Form 1 stock report.
 
-The workbook uses only the original ``Form 1 Stocks`` columns. The Form 1
-summary stays at the top (rows 1-13 for the bundled DEEPAK KUMAR SINGH inputs);
-below it, the same worksheet expands the grouped years transaction-wise with
-one row per lot. No separate Lot Working/Settings tabs or raw-history sections
-are included.
+The workbook uses the original ``Form 1 Stocks`` columns A:AN, plus three
+verify columns AO:AQ so the Rule 3(1)(c)(I) value (M) and FMV (O) can be
+checked with live Excel formulas. The Form 1 summary stays at the top
+(rows 1-13 for the bundled DEEPAK KUMAR SINGH inputs); below it, the same
+worksheet expands the grouped years transaction-wise with one row per lot.
+No separate Lot Working/Settings tabs or raw-history sections are included.
 """
 from __future__ import annotations
 
@@ -51,14 +52,20 @@ HEADERS = [
     "Rule 3(3) reinvestment USD – optional", "Asset value after Rule 3(3) – reference (INR)",
     "Previous years (all lots)", "Rule / scope / notes", "Data / filing status", "Source / evidence",
 ]
+HELPER_HEADERS = [
+    "VERIFY • Cost basis (USD/share) — lot basis; summary = weighted average",
+    "VERIFY • Cost basis total (USD)",
+    "VERIFY • Market/sale value (USD) [= qty × W]",
+]
+LAST_COL = 42  # column AQ: original Form 1 columns A:AN plus verify helpers AO:AQ
 WIDTHS = [17.71, 39.71, 33.71, 20.71, 23.71, 29.71, 13.0, 13.0, 26.71, 45.71, 36.71, 40.71,
           29.71, 22.71, 27.71, 35.71, 16.71, 21.71, 34.71, 19.71, 13.0, 25.71, 13.0, 24.71,
           25.71, 27.71, 40.71, 43.71, 34.71, 30.71, 34.71, 48.71, 24.71, 27.71, 30.71, 33.71,
-          34.71, 58.71, 39.71, 58.71]
+          34.71, 58.71, 39.71, 58.71, 24.0, 24.0, 26.0]
 KINDS = ["text", "wrap", "wrap", "qty", "text", "text", "text", "wrap", "money", "wrap", "text", "wrap",
          "money", "date", "money", "money", "text", "date", "wrap", "usd", "usd", "usd", "usd", "date",
          "rate", "date", "wrap", "wrap", "money", "money", "money", "wrap", "date", "usd", "usd", "money",
-         "wrap", "wrap", "wrap", "wrap"]
+         "wrap", "wrap", "wrap", "wrap", "usd", "usd", "usd"]
 FORMULA_HEADER_COLS = {8, 12, 14, 15, 17, 19, 20, 21, 22, 23, 24, 25, 26, 28, 29, 30, 33, 34, 35, 38}
 SECURITY_TYPES = ["Equity shares", "Preference shares", "Debentures", "Bonds", "Mutual fund units", "Other securities"]
 COUNTRIES = ["United States of America", "India", "United Kingdom", "Canada", "Germany", "Australia", "Singapore", "Japan", "Hong Kong", "Other"]
@@ -398,12 +405,14 @@ def calculate(lots, stocks, rbi, sbi, warnings):
             warnings.append(f"No SBI TT BUY on or before {month_end(lot['acq'])} for {lot['ticker']}; historical FX dates are incomplete.")
         if lot["scope"] == "Acquired after valuation":
             lot["cost_inr"] = lot["vii_inr"] = lot["fmv"] = lot["asset"] = None
+            lot["vii_usd"] = lot["average"] * lot["qty"] if lot["average"] is not None else None  # reference only
         else:
             lot["cost_inr"] = lot["basis_total"] * fx["rate"] if lot["basis_total"] is not None else None
             if lot["scope"] == "Held at valuation":
                 vii_usd = lot["average"] * lot["qty"] if lot["average"] is not None else None
             else:
                 vii_usd = lot["proceeds"]
+            lot["vii_usd"] = vii_usd
             lot["vii_inr"] = vii_usd * fx["rate"] if vii_usd is not None else None
             lot["fmv"] = max(lot["cost_inr"], lot["vii_inr"]) if lot["cost_inr"] is not None and lot["vii_inr"] is not None else None
             lot["asset"] = lot["fmv"]
@@ -532,6 +541,8 @@ def make_groups(lots):
         group["asset"] = total("asset")
         group["prior"] = total_or_none([lot.get("prior_cost") for lot in items])
         group["sale_usd"] = total("proceeds") if group["scope"] == "Sold before valuation" else None
+        group["basis_usd"] = total("basis_total")
+        group["vii_usd"] = total("vii_usd")
         group["aggregate"] = max(group["cost"], group["vii"]) if group["cost"] is not None and group["vii"] is not None else None
         group["excess"] = group["fmv"] - group["aggregate"] if group["fmv"] is not None and group["aggregate"] is not None else None
         group["stock"] = items[0].get("stock")
@@ -680,7 +691,7 @@ def build_report(holder=DEFAULT_HOLDER, input_dir=None, output=None, output_dir=
         "title": f"FADS 2026 – Form 1 stock report | {holder}",
         "subject": "Rule 5 / Annexure A5 – quoted shares and securities",
         "author": "FADS 2026 stock working paper",
-        "comments": "Simplified one-worksheet report: Form 1 summary at the top and transaction-wise details below, using the original Form 1 Stocks columns only.",
+        "comments": "Simplified one-worksheet report: Form 1 summary at the top, transaction-wise details below, and AO:AQ verify columns with live formulas for cost, Rule 3(1)(c)(I) value (M) and FMV (O).",
     })
     wb.set_calc_mode("auto")
     f = make_formats(wb)
@@ -693,14 +704,14 @@ def build_report(holder=DEFAULT_HOLDER, input_dir=None, output=None, output_dir=
     ws.set_landscape()
     ws.set_paper(9)
     ws.fit_to_pages(1, 0)
-    ws.print_area(0, 0, detail_last_row - 1, 39)
+    ws.print_area(0, 0, detail_last_row - 1, LAST_COL)
     ws.set_header("&L&B FADS 2026 | Form 1 Stocks&R&DSOURCE WORKBOOK")
     ws.set_footer("&LInternal working paper – not an electronic filing&C&P of &N&R31-Mar-2026")
 
     # Rows 1-6: same layout as the original Form 1 Stocks sheet.
-    ws.merge_range(0, 0, 0, 39, "FADS 2026 | Form No. 1 • Stock declaration", f["title"])
+    ws.merge_range(0, 0, 0, LAST_COL, "FADS 2026 | Form No. 1 • Stock declaration", f["title"])
     ws.set_row(0, 39)
-    ws.merge_range(1, 0, 1, 39, "Declaration Under Rule 5 Of The Foreign Assets Of Small Taxpayers–Disclosure Scheme Rules, 2026 | Annexure A5(a) – quoted shares and securities", f["subtitle"])
+    ws.merge_range(1, 0, 1, LAST_COL, "Declaration Under Rule 5 Of The Foreign Assets Of Small Taxpayers–Disclosure Scheme Rules, 2026 | Annexure A5(a) – quoted shares and securities", f["subtitle"])
     ws.set_row(1, 27)
     held_parts = []
     for ticker in sorted({group["ticker"] for group in groups}):
@@ -717,11 +728,14 @@ def build_report(holder=DEFAULT_HOLDER, input_dir=None, output=None, output_dir=
     ws.set_row(2, 29.25)
     ws.merge_range(3, 0, 3, 15, f"{holder} • Blue = editable / missing confirmation • Green = formulas • Amber = review • Quoted value = average of low and high, not close", f["note"])
     ws.set_row(3, 27.75)
-    for start, end, title in ((0, 7, "FORM 1 • IDENTITY / HOLDING"), (8, 15, "FORM 1 • VALUATION / RULE 3"), (16, 39, "AUDIT • STOCK, EXCHANGE & SOURCE DATES")):
+    for start, end, title in ((0, 7, "FORM 1 • IDENTITY / HOLDING"), (8, 15, "FORM 1 • VALUATION / RULE 3"),
+                              (16, 39, "AUDIT • STOCK, EXCHANGE & SOURCE DATES"), (40, LAST_COL, "VERIFY • RULE 3 WORKINGS")):
         ws.merge_range(4, start, 4, end, title, f["section"])
     ws.set_row(4, 24.75)
     for col, header in enumerate(HEADERS):
         ws.write(5, col, header, f["header_calc"] if col in FORMULA_HEADER_COLS else f["header"])
+    for offset, header in enumerate(HELPER_HEADERS):
+        ws.write(5, 40 + offset, header, f["header_calc"])
     ws.set_row(5, 68.25)
 
     def blank_row(zero_row, variant):
@@ -733,6 +747,12 @@ def build_report(holder=DEFAULT_HOLDER, input_dir=None, output=None, output_dir=
 
     def put_formula(zero_row, col, expression, value="", kind="money"):
         write_formula(ws, zero_row, col, expression, fmt(f, "calc", kind), value)
+
+    detail_row_by_lot = {id(lot): detail_first_row + index for index, lot in enumerate(detail)}
+
+    def sum_detail_formula(items, column_letter):
+        refs = ",".join(f"{column_letter}{detail_row_by_lot[id(lot)]}" for lot in items)
+        return f'=IF(COUNT({refs})={len(items)},SUM({refs}),"")' if refs else '=""'
 
     # Group rows.
     for offset, group in enumerate(groups):
@@ -750,13 +770,13 @@ def build_report(holder=DEFAULT_HOLDER, input_dir=None, output=None, output_dir=
         put(zero_row, 5, group["exchange"], variant="input")
         put(zero_row, 6, group["country"], variant="input")
         put(zero_row, 7, holder, kind="wrap")
-        put(zero_row, 8, group["cost"])
+        put_formula(zero_row, 8, sum_detail_formula(group["lots"], "I"), group["cost"] if group["cost"] is not None else "")
         put(zero_row, 9, date_list(group["dates"]), kind="wrap")
         put(zero_row, 10, fy(group["dates"][0]) if group["dates"] else "", kind="text")
         put(zero_row, 11, None, variant="input", kind="wrap")
-        put(zero_row, 12, group["vii"])
+        put_formula(zero_row, 12, f'=IF(COUNT(AQ{excel_row},Y{excel_row})=2,AQ{excel_row}*Y{excel_row},"")', group["vii"] if group["vii"] is not None else "")
         put(zero_row, 13, VALUATION, kind="date")
-        put(zero_row, 14, group["fmv"])
+        put_formula(zero_row, 14, sum_detail_formula(group["lots"], "O"), group["fmv"] if group["fmv"] is not None else "")
         put_formula(zero_row, 15, f'=IF(COUNT(I{excel_row},M{excel_row},O{excel_row})=3,MAX(I{excel_row},M{excel_row},O{excel_row}),"")', group["asset"] if group["asset"] is not None else "")
         put(zero_row, 16, group["ticker"])
         put(zero_row, 17, group["stock_date"], kind="date")
@@ -787,6 +807,11 @@ def build_report(holder=DEFAULT_HOLDER, input_dir=None, output=None, output_dir=
         stock_source = f"Nasdaq {stock_path.name}" if stock_path.name == MARKET_FILES["stock"] else stock_path.name
         sources = list(group["files"]) + [stock_source, rbi_path.name]
         put(zero_row, 39, "; ".join(sources), kind="wrap")
+        # Verify helpers (AO:AQ): summary AO is the weighted-average basis/share.
+        weighted_basis = (group["basis_usd"] / group["qty"]) if group.get("basis_usd") is not None and group.get("qty") else None
+        put_formula(zero_row, 40, f'=IF(COUNT(AP{excel_row},D{excel_row})=2,AP{excel_row}/D{excel_row},"")', weighted_basis if weighted_basis is not None else "", kind="usd")
+        put_formula(zero_row, 41, sum_detail_formula(group["lots"], "AP"), group["basis_usd"] if group.get("basis_usd") is not None else "", kind="usd")
+        put_formula(zero_row, 42, f'=IF(COUNT(D{excel_row},W{excel_row})=2,D{excel_row}*W{excel_row},"")', group["vii_usd"] if group.get("vii_usd") is not None else "", kind="usd")
 
     # Optional manual row (same position as the original sheet).
     zero_row = manual_row - 1
@@ -836,12 +861,14 @@ def build_report(holder=DEFAULT_HOLDER, input_dir=None, output=None, output_dir=
     # In this section column J is the single acquisition date and column K is that
     # transaction's own previous year (instead of the group's earliest year above).
     ws.set_row(detail_title_row - 2, 8)
-    ws.merge_range(detail_title_row - 1, 0, detail_title_row - 1, 39,
+    ws.merge_range(detail_title_row - 1, 0, detail_title_row - 1, LAST_COL,
                    "TRANSACTION-WISE DETAILS • one row per lot — column K is the previous year for that transaction",
                    f["section"])
     ws.set_row(detail_title_row - 1, 25)
     for col, header in enumerate(HEADERS):
         ws.write(detail_header_row - 1, col, header, f["header_calc"] if col in FORMULA_HEADER_COLS else f["header"])
+    for offset, header in enumerate(HELPER_HEADERS):
+        ws.write(detail_header_row - 1, 40 + offset, header, f["header_calc"])
     ws.set_row(detail_header_row - 1, 68.25)
     detail_stock_source = f"Nasdaq {stock_path.name}" if stock_path.name == MARKET_FILES["stock"] else stock_path.name
     for offset, lot in enumerate(detail):
@@ -871,13 +898,22 @@ def build_report(holder=DEFAULT_HOLDER, input_dir=None, output=None, output_dir=
         put(zero_row, 5, exchange, variant="input")
         put(zero_row, 6, country, variant="input")
         put(zero_row, 7, holder, kind="wrap")
-        put(zero_row, 8, lot.get("cost_inr"))
+        if lot["scope"] != "Acquired after valuation":
+            put_formula(zero_row, 8, f'=IF(COUNT(AP{excel_row},Y{excel_row})=2,AP{excel_row}*Y{excel_row},"")', lot["cost_inr"] if lot.get("cost_inr") is not None else "")
+        else:
+            put(zero_row, 8, None)
         put(zero_row, 9, lot["acq"], kind="date")
         put(zero_row, 10, fy(lot["acq"]), kind="text")
         put(zero_row, 11, None, variant="input", kind="wrap")
-        put(zero_row, 12, lot.get("vii_inr"))
+        if lot["scope"] != "Acquired after valuation":
+            put_formula(zero_row, 12, f'=IF(COUNT(AQ{excel_row},Y{excel_row})=2,AQ{excel_row}*Y{excel_row},"")', lot["vii_inr"] if lot.get("vii_inr") is not None else "")
+        else:
+            put(zero_row, 12, None)
         put(zero_row, 13, VALUATION, kind="date")
-        put(zero_row, 14, lot.get("fmv"))
+        if lot["scope"] != "Acquired after valuation":
+            put_formula(zero_row, 14, f'=IF(COUNT(I{excel_row},M{excel_row})=2,MAX(I{excel_row},M{excel_row}),"")', lot["fmv"] if lot.get("fmv") is not None else "")
+        else:
+            put(zero_row, 14, None)
         put_formula(zero_row, 15, f'=IF(COUNT(I{excel_row},M{excel_row},O{excel_row})=3,MAX(I{excel_row},M{excel_row},O{excel_row}),"")', lot["asset"] if lot.get("asset") is not None else "")
         put(zero_row, 16, lot["ticker"])
         put(zero_row, 17, stock.get("date"), kind="date")
@@ -910,8 +946,13 @@ def build_report(holder=DEFAULT_HOLDER, input_dir=None, output=None, output_dir=
         put_formula(zero_row, 38, f'=IF(L{excel_row}="","REVIEW – residential status missing"&IF(OR(C{excel_row}="",F{excel_row}="",G{excel_row}=""),"; confirm issuer / exchange / country",""),IF(OR(C{excel_row}="",F{excel_row}="",G{excel_row}=""),"REVIEW – confirm issuer / exchange / country","Review cost basis / eligibility"))', "REVIEW – residential status missing", kind="wrap")
         sources = [lot["file"]] + ([detail_stock_source] if stock else []) + [rbi_path.name]
         put(zero_row, 39, "; ".join(sources), kind="wrap")
+        # Verify helpers (AO:AQ) for this transaction. For the excluded lot these are
+        # reference-only; its I/M/O cells above stay blank.
+        put(zero_row, 40, lot.get("basis"), variant=variant, kind="usd")
+        put_formula(zero_row, 41, f'=IF(COUNT(D{excel_row},AO{excel_row})=2,D{excel_row}*AO{excel_row},"")', lot["basis_total"] if lot.get("basis_total") is not None else "", kind="usd")
+        put_formula(zero_row, 42, f'=IF(COUNT(D{excel_row},W{excel_row})=2,D{excel_row}*W{excel_row},"")', lot["vii_usd"] if lot.get("vii_usd") is not None else "", kind="usd")
 
-    ws.autofilter(5, 0, manual_row - 1, 39)
+    ws.autofilter(5, 0, manual_row - 1, LAST_COL)
     validation_specs = [
         (4, SECURITY_TYPES, "Quoted securities in this report are equity shares."),
         (6, COUNTRIES, "Country of the established securities market."),
@@ -951,7 +992,7 @@ def main(argv=None):
     except (ReportError, OSError) as exc:
         parser.exit(2, f"Error: {exc}\n")
     print(f"Created: {result['output']}")
-    print(f"Worksheet: {SHEET} | A1:AN{result['last_row']} | {len(result['groups'])} Form 1 group(s) | {len(result['lots'])} lots")
+    print(f"Worksheet: {SHEET} | A1:{xl_col_to_name(LAST_COL)}{result['last_row']} | {len(result['groups'])} Form 1 group(s) | {len(result['lots'])} lots")
     for warning in result["warnings"]:
         print(f"Warning: {warning}")
     return 0
