@@ -426,6 +426,36 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
             build_report(holder="NEHA", broker_files=[broker_file("xyz.xlsx", "XYZ")],
                          prior_files=[], market_files=market, output=Path(self.temp.name) / "xyz.xlsx")
 
+    def test_collapsed_and_renamed_gl_sheets_counted_with_warnings(self):
+        # Regression: a second G&L file (e.g. G&L_Collapsed) was silently ignored
+        # because only sheets named G&L_Expanded/Sellable were read.
+        def gl_file(name, sheet, qty):
+            path = Path(self.temp.name) / name
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.title = sheet
+            ws.append(["Record Type", "Symbol", "Quantity", "Date Acquired", "Adjusted Cost Basis Per Share", "Date Sold", "Total Proceeds", "Grant Number"])
+            ws.append(["Sell", "AMD", qty, date(2025, 1, 15), 100, date(2025, 6, 1), qty * 200, "G1"])
+            wb.save(path)
+            wb.close()
+            return path
+
+        junk = Path(self.temp.name) / "notes.xlsx"
+        wb = openpyxl.Workbook(); wb.active.append(["Hello"]); wb.save(junk); wb.close()
+        market = {"stock": str(BASE / "inputs" / "market" / "US_Stock_History.xlsx"),
+                  "rbi": str(BASE / "inputs" / "market" / "RBI_USD.xlsx"),
+                  "sbi": str(BASE / "inputs" / "market" / "SBI_TT_BUY_USD.xlsx")}
+        result = build_report(holder="TEST", broker_files=[gl_file("expanded.xlsx", "G&L_Expanded", 10),
+                                                           gl_file("collapsed.xlsx", "G&L_Collapsed", 5),
+                                                           gl_file("renamed.xlsx", "Sheet1", 2),
+                                                           gl_file("expanded-copy.xlsx", "G&L_Expanded", 10),
+                                                           junk],
+                              prior_files=[], market_files=market, output=Path(self.temp.name) / "gl.xlsx")
+        self.assertEqual(sorted((lot["file"], lot["qty"]) for lot in result["lots"]),
+                         [("collapsed.xlsx", 5), ("expanded-copy.xlsx", 10), ("expanded.xlsx", 10), ("renamed.xlsx", 2)])
+        self.assertTrue(any("notes.xlsx" in w and "no usable lots" in w for w in result["warnings"]))
+        self.assertTrue(any("counted twice" in w for w in result["warnings"]))
+
     def test_existing_layout_and_original_protection(self):
         original_hash = hashlib.sha256(self.original_path.read_bytes()).digest()
         existing = Path(self.temp.name) / "existing.xlsx"

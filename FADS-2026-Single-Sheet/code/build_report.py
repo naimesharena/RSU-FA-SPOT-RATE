@@ -283,21 +283,49 @@ def parse_prior(paths, warnings):
     return result
 
 
+def _lot_sheet_mode(sheet, index):
+    """Classify a worksheet as 'sellable' / 'glexpanded' (sale rows), or None.
+
+    Classic sheets match by name (Sellable / G&L_Expanded / G&L_Collapsed);
+    any other sheet is recognised by its headers, so renamed or freshly
+    downloaded broker sheets are still read instead of silently ignored.
+    Returns (mode, relaxed_record): relaxed_record also accepts Sale/blank
+    Record Type rows (collapsed and header-detected sheets).
+    """
+
+    if sheet == "sellable":
+        return "sellable", True
+    if sheet in {"glexpanded", "glcollapsed", "collapsed"}:
+        return "glexpanded", sheet != "glexpanded"
+    has_symbol = any(normalize(a) in index for a in ("Symbol", "Ticker", "Stock"))
+    has_acq = any(normalize(a) in index for a in ("Date Acquired", "Acquisition Date", "Purchase Date"))
+    has_qty = any(normalize(a) in index for a in ("Sellable Qty.", "Quantity", "Shares", "Qty"))
+    if has_symbol and has_acq and has_qty:
+        if any(normalize(a) in index for a in ("Date Sold", "Sale Date", "Transfer Date")):
+            return "glexpanded", True
+        return "sellable", True
+    return None, False
+
+
 def parse_lots(paths, prior, warnings):
     lots = []
     for path in paths:
         wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
         try:
+            file_lots = 0
+            empty_sheets = []
             for ws in wb.worksheets:
                 sheet = normalize(ws.title)
-                if sheet not in {"sellable", "glexpanded"}:
-                    continue
                 index, rows = sheet_data(ws)
+                mode, relaxed_record = _lot_sheet_mode(sheet, index)
+                if mode is None:
+                    continue
+                sheet_lots = 0
                 for row_number, values in enumerate(rows, 2):
-                    record = str(field(values, index, "Record Type") or "").strip()
-                    if sheet == "sellable" and record not in {"Grant", "Purchase"}:
+                    record = normalize(field(values, index, "Record Type"))
+                    if mode == "sellable" and record not in {"grant", "purchase"}:
                         continue
-                    if sheet == "glexpanded" and record != "Sell":
+                    if mode == "glexpanded" and record not in ({"sell", "sale", ""} if relaxed_record else {"sell"}):
                         continue
                     ticker = str(field(values, index, "Symbol", "Ticker", "Stock") or "").strip().upper()
                     if not ticker:
@@ -313,7 +341,7 @@ def parse_lots(paths, prior, warnings):
                         raise ReportError(f"{path.name} / {ws.title} row {row_number}: {ticker} needs an acquisition date and positive quantity.")
                     sale = None
                     proceeds = None
-                    if sheet == "glexpanded":
+                    if mode == "glexpanded":
                         sale = to_date(field(values, index, "Date Sold", "Sale Date", "Transfer Date"))
                         if not sale:
                             continue
@@ -328,7 +356,7 @@ def parse_lots(paths, prior, warnings):
                     else:
                         basis = first_num(field(values, index, "Purchase Date FMV"))
                     grant = str(field(values, index, "Grant Number", "Order Number", "Grant") or "").strip()
-                    if sheet == "glexpanded" and str(field(values, index, "Grant Number") or "").strip() == "--":
+                    if mode == "glexpanded" and str(field(values, index, "Grant Number") or "").strip() == "--":
                         grant = "--"
                     if acq > VALUATION:
                         scope = "Acquired after valuation"
@@ -347,6 +375,15 @@ def parse_lots(paths, prior, warnings):
                         "issuer": issuer_name, "exchange": exchange_name, "country": country_name,
                         "prior_cost": prior.get((ticker, acq, qty, sale)),
                     })
+                    file_lots += 1
+                    sheet_lots += 1
+                if sheet_lots == 0:
+                    empty_sheets.append(ws.title)
+            if file_lots == 0:
+                warnings.append(f"{path.name}: no usable lots found in any sheet (sheets: {', '.join(ws.title for ws in wb.worksheets) or 'none'}). Only Sellable / G&L (expanded or collapsed) sheets with Symbol, Date Acquired and Quantity columns are read - check this file's sheet name/columns.")
+            else:
+                for title in empty_sheets:
+                    warnings.append(f"{path.name} / {title}: no lots read from this sheet (no matching Grant/Purchase or Sell rows with a sale date).")
         finally:
             wb.close()
 
@@ -363,6 +400,14 @@ def parse_lots(paths, prior, warnings):
             remove_ids.update(id(lot) for lot in holdings)
             warnings.append(f"{key[0]} {key[1]}: overlapping holding/sale for grant {key[3]} counted once (sale retained).")
     lots = [lot for lot in lots if id(lot) not in remove_ids]
+    # Identical sale in two files (e.g. same sale in a Collapsed and an Expanded export): keep both, but warn.
+    seen_sales = {}
+    for lot in lots:
+        if lot["sale"] and lot["grant"] not in {"", "--"}:
+            key = (lot["ticker"], lot["acq"], lot["qty"], lot["sale"], lot["proceeds"], lot["grant"])
+            if key in seen_sales and seen_sales[key]["file"] != lot["file"]:
+                warnings.append(f"{key[0]} grant {key[5]}: identical sale in {seen_sales[key]['file']} and {lot['file']} counted twice - remove one file if this is the same sale exported twice.")
+            seen_sales.setdefault(key, lot)
     if not lots:
         raise ReportError("No usable lots found in the broker workbooks.")
     rank = {"Held at valuation": 0, "Sold before valuation": 1, "Acquired after valuation": 2}

@@ -23,7 +23,7 @@ from tkinter import filedialog, messagebox, ttk
 sys.path.insert(0, str(Path(__file__).resolve().parent / "code"))
 import openpyxl
 
-from build_report import BASE, BUNDLED_INPUTS, DEFAULT_HOLDER, MARKET_FILES, ReportError, _valid_ticker, build_report, field, normalize, sheet_data
+from build_report import BASE, BUNDLED_INPUTS, DEFAULT_HOLDER, MARKET_FILES, ReportError, _valid_ticker, build_report, field, normalize, sheet_data, _lot_sheet_mode
 
 DEFAULT_OUTPUT = BASE / "output" / "FADS_2026_Single_Sheet_Report.xlsx"
 BUNDLED_MARKET = BUNDLED_INPUTS / "market"
@@ -77,9 +77,10 @@ def _tickers_from_broker_files(broker_paths, stock_sheets):
             continue
         try:
             for ws in wb.worksheets:
-                if normalize(ws.title) not in {"sellable", "glexpanded"}:
-                    continue
                 index, rows = sheet_data(ws)
+                mode, _relaxed = _lot_sheet_mode(normalize(ws.title), index)
+                if mode is None:
+                    continue
                 for values in rows:
                     ticker = str(field(values, index, "Symbol", "Ticker", "Stock") or "").strip().upper()
                     if _valid_ticker(ticker) and ticker not in found:
