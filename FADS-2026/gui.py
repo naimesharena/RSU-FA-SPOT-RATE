@@ -29,14 +29,18 @@ PDF_TYPES = [("PDF statements", "*.pdf"), ("Statement CSV / Excel", "*.csv *.xls
 
 
 class FADSApp(tk.Tk):
-    def __init__(self):
+    def __init__(self, initial_mode="original"):
         super().__init__()
         self.title("FADS 2026 – Form 1 Stock Report | Foreign Assets & Income Tax Working Tool")
         self.geometry("1080x800")
         self.minsize(920, 700)
         self.configure(bg="#f3f6fa")
-        self.state = service.initial_state()
-        self.original = tk.BooleanVar(value=self.state["original"])
+        if initial_mode not in {"original", "single", "client"}:
+            initial_mode = "original"
+        self.state = service.initial_state(initial_mode)
+        self.report_type = tk.StringVar(value=self.state.get("report_type", initial_mode))
+        self.original = tk.BooleanVar(value=self.report_type.get() == "original")
+        self.single = tk.BooleanVar(value=self.report_type.get() == "single")
         self.holder = tk.StringVar(value=self.state["holder"])
         self.source = tk.StringVar(value=self.state["source_dir"])
         self.output = tk.StringVar(value=self.state["output"])
@@ -49,6 +53,7 @@ class FADSApp(tk.Tk):
         self.result = None
         self.busy = False
         self._mode_original = None
+        self._current_mode = None
         self._output_custom = False
         self.events = queue.Queue()
         self._style()
@@ -77,6 +82,19 @@ class FADSApp(tk.Tk):
         style.configure("Treeview.Heading", font=("Segoe UI", 9, "bold"))
         style.configure("Card.TRadiobutton", background="#ffffff", foreground="#243247")
 
+    def _mode(self):
+        value = str(self.report_type.get() or "original").lower()
+        return value if value in {"original", "single", "client"} else "original"
+
+    def _is_original(self):
+        return self._mode() == "original"
+
+    def _is_single(self):
+        return self._mode() == "single"
+
+    def _is_client(self):
+        return self._mode() == "client"
+
     def _build(self):
         actionbar = ttk.Frame(self, padding=(18, 8))
         actionbar.pack(side="bottom", fill="x")
@@ -91,7 +109,7 @@ class FADSApp(tk.Tk):
         main = ttk.Frame(self, padding=(24, 18))
         main.pack(fill="both", expand=True)
         ttk.Label(main, text="FADS 2026 – Form 1 Stock Report", style="Title.TLabel").pack(anchor="w")
-        ttk.Label(main, text="Foreign Assets & Income Tax Working Tool • 31 March 2026 • uses the existing source folders and original valuation logic.", style="Sub.TLabel", wraplength=980).pack(anchor="w", pady=(3, 13))
+        ttk.Label(main, text="Foreign Assets & Income Tax Working Tool • 31 March 2026 • original workbook, simplified single-sheet report, or another client — one GUI.", style="Sub.TLabel", wraplength=980).pack(anchor="w", pady=(3, 13))
         top = ttk.Frame(main)
         top.pack(fill="x", pady=(0, 13))
         top.columnconfigure(0, weight=1, uniform="top")
@@ -103,8 +121,9 @@ class FADSApp(tk.Tk):
         ttk.Label(left, text="1  Reporting period & holder", style="Section.TLabel").pack(anchor="w")
         mode = ttk.Frame(left, style="Card.TFrame")
         mode.pack(fill="x", pady=(9, 3))
-        ttk.Radiobutton(mode, text="Original supplied report", variable=self.original, value=True, style="Card.TRadiobutton", command=self._set_mode).pack(side="left")
-        ttk.Radiobutton(mode, text="Another client / selected inputs", variable=self.original, value=False, style="Card.TRadiobutton", command=self._set_mode).pack(side="left", padx=(10, 0))
+        ttk.Radiobutton(mode, text="Original supplied report", variable=self.report_type, value="original", style="Card.TRadiobutton", command=self._set_mode).pack(side="left")
+        ttk.Radiobutton(mode, text="Single-sheet simplified", variable=self.report_type, value="single", style="Card.TRadiobutton", command=self._set_mode).pack(side="left", padx=(10, 0))
+        ttk.Radiobutton(mode, text="Another client / selected inputs", variable=self.report_type, value="client", style="Card.TRadiobutton", command=self._set_mode).pack(side="left", padx=(10, 0))
         holder_row = ttk.Frame(left, style="Card.TFrame")
         holder_row.pack(fill="x", pady=(8, 0))
         ttk.Label(holder_row, text="Full holder name", style="Card.TLabel", width=20).pack(side="left")
@@ -200,11 +219,15 @@ class FADSApp(tk.Tk):
         return tree
 
     def _set_mode(self):
-        original = self.original.get()
-        if self._mode_original is not None and original != self._mode_original:
+        mode = self._mode()
+        original = mode == "original"
+        client = mode == "client"
+        self.original.set(original)
+        self.single.set(mode == "single")
+        if self._current_mode is not None and mode != self._current_mode:
             self._output_custom = False
-        if original:
-            if self._mode_original is False:
+        if mode in {"original", "single"}:
+            if self._current_mode == "client":
                 try:
                     state = service.scan_source(SOURCE)
                     self.state.update(state)
@@ -218,25 +241,34 @@ class FADSApp(tk.Tk):
             self.holder.set(service.ORIGINAL_HOLDER)
         elif self.holder.get() == service.ORIGINAL_HOLDER:
             self.holder.set("")
+        self._current_mode = mode
         self._mode_original = original
         if not self._output_custom:
             self._suggest_output()
         self.holder_entry.configure(state="readonly" if original else "normal")
         self.source_button.configure(state="disabled" if original else "normal")
-        self.refresh_button.configure(state="disabled" if original else "normal")
+        self.refresh_button.configure(state="normal" if client else "disabled")
         for button in self.market_buttons.values():
             button.configure(state="disabled" if original else "normal")
         for add, remove in self.file_buttons.values():
-            add.configure(state="disabled" if original else "normal")
-            remove.configure(state="disabled" if original else "normal")
+            add.configure(state="normal" if client else "disabled")
+            remove.configure(state="normal" if client else "disabled")
         for _, _, symbol_entry, combo in self.map_rows:
-            symbol_entry.configure(state="disabled" if original else "normal")
-            combo.configure(state="disabled" if original else "readonly")
-        self.mode_hint.configure(text="Original mode uses supplied source/ files and the original holder; select Another client to change them." if original else "Enter a holder, then add/remove files or select a source folder. No folder or filename changes are required.")
+            symbol_entry.configure(state="normal" if client else "disabled")
+            combo.configure(state="readonly" if client else "disabled")
+        if original:
+            hint = "Original mode uses supplied source/ files and the original holder; select Another client to change them."
+        elif mode == "single":
+            hint = "Single-sheet mode creates one Form 1 Stocks sheet (summary + transaction-wise details + AO:AQ verify formulas). Holder defaults to the original holder; select a source folder if needed. File selections and mappings are ignored."
+        else:
+            hint = "Enter a holder, then add/remove files or select a source folder. No folder or filename changes are required."
+        self.mode_hint.configure(text=hint)
 
     def _suggest_output(self):
         holder = self.holder.get().strip()
-        if self.original.get():
+        if self._is_single():
+            self.output.set(str(service.suggested_output(holder or service.ORIGINAL_HOLDER, single=True)))
+        elif self._is_original():
             self.output.set(str(service.suggested_output(service.ORIGINAL_HOLDER, True)))
         elif holder:
             try:
@@ -247,7 +279,7 @@ class FADSApp(tk.Tk):
             self.output.set("")
 
     def _holder_changed(self, *_):
-        if not self.original.get() and not self._output_custom:
+        if self._is_client() and not self._output_custom:
             self._suggest_output()
 
     def _render_files(self):
@@ -273,9 +305,9 @@ class FADSApp(tk.Tk):
         for index, symbol in enumerate(self.state["tickers"], 1):
             symbol_var = tk.StringVar(value=symbol)
             sheet_var = tk.StringVar(value=self.state["ticker_sheets"].get(symbol, ""))
-            symbol_entry = ttk.Entry(self.map_inner, textvariable=symbol_var, width=13, state="disabled" if self.original.get() else "normal")
+            symbol_entry = ttk.Entry(self.map_inner, textvariable=symbol_var, width=13, state="normal" if self._is_client() else "disabled")
             symbol_entry.grid(row=index, column=0, sticky="ew", padx=4, pady=3)
-            combo = ttk.Combobox(self.map_inner, textvariable=sheet_var, values=names, width=30, state="disabled" if self.original.get() else "readonly")
+            combo = ttk.Combobox(self.map_inner, textvariable=sheet_var, values=names, width=30, state="readonly" if self._is_client() else "disabled")
             combo.grid(row=index, column=1, sticky="ew", padx=4, pady=3)
             self.map_rows.append((symbol, symbol_var, symbol_entry, combo))
         self.map_inner.columnconfigure(1, weight=1)
@@ -298,7 +330,7 @@ class FADSApp(tk.Tk):
             messagebox.showerror("Could not refresh sources", str(exc), parent=self)
 
     def _choose_source(self):
-        if self.original.get():
+        if self._is_original():
             return
         selected = filedialog.askdirectory(title="Choose existing source folder (no restructuring required)", initialdir=self.source.get() or str(SOURCE), parent=self)
         if not selected:
@@ -319,7 +351,7 @@ class FADSApp(tk.Tk):
             messagebox.showerror("Could not load source folder", str(exc), parent=self)
 
     def _add_files(self, key):
-        if self.original.get():
+        if not self._is_client():
             return
         paths = filedialog.askopenfilenames(title=f"Select {TABS[key][0]} files", filetypes=PDF_TYPES if key == "pdf" else EXCEL_TYPES, parent=self)
         if not paths:
@@ -339,7 +371,7 @@ class FADSApp(tk.Tk):
         self.status.configure(text="Files selected. They are read in place; no copying or renaming is required.")
 
     def _remove_files(self, key):
-        if self.original.get():
+        if not self._is_client():
             return
         selected = self.trees[key].selection()
         if not selected:
@@ -351,38 +383,43 @@ class FADSApp(tk.Tk):
         self.status.configure(text="Selected files removed from this run; source files were not changed.")
 
     def _choose_market(self, key):
-        if self.original.get():
+        if self._is_original():
             return
         selected = filedialog.askopenfilename(title=f"Select {MARKETS[key]}", filetypes=EXCEL_TYPES, parent=self)
         if not selected:
             return
         self.market[key].set(selected)
-        if key == "stock":
+        if key == "stock" and self._is_client():
             self._refresh()
-        self.status.configure(text=f"{key.upper()} workbook selected. Bundled data remains available as a fallback where applicable.")
+        note = "This override also applies in single-sheet mode; missing files fall back to the selected source/bundled market workbooks."
+        self.status.configure(text=f"{key.upper()} workbook selected. {note}")
 
     def _reset_market(self):
-        if self.original.get():
+        if self._is_original():
             return
         for key, variable in self.market.items():
             variable.set(str(service.BUNDLED_MARKET / MARKET_FILES[key]))
-        self._refresh()
+        if self._is_client():
+            self._refresh()
         self.status.configure(text="Bundled stock, RBI and SBI workbooks restored.")
 
     def _choose_output(self):
-        selected = filedialog.asksaveasfilename(title="Save new FADS Excel working file", defaultextension=".xlsx", filetypes=[("Excel workbook", "*.xlsx")], initialfile=Path(self.output.get()).name if self.output.get() else "FADS_2026_Form_1_Stock_Report.xlsx", parent=self)
+        default_name = "FADS_2026_Single_Sheet_Report.xlsx" if self._is_single() else "FADS_2026_Form_1_Stock_Report.xlsx"
+        selected = filedialog.asksaveasfilename(title="Save new FADS Excel working file", defaultextension=".xlsx", filetypes=[("Excel workbook", "*.xlsx")], initialfile=Path(self.output.get()).name if self.output.get() else default_name, parent=self)
         if selected:
             self._output_custom = True
             self.output.set(selected)
 
     def _payload(self):
-        return {"original": self.original.get(), "holder": self.holder.get(), "source_dir": self.source.get(), "output": self.output.get(),
+        mode = self._mode()
+        return {"report_type": mode, "mode": mode, "single": mode == "single", "original": mode == "original",
+                "holder": self.holder.get(), "source_dir": self.source.get(), "output": self.output.get(),
                 "files": self.state["files"], "market": {key: var.get() for key, var in self.market.items()}, "ticker_sheets": self._mapping()}
 
     def _generate(self):
         if self.busy:
             return
-        if not self.original.get() and not self.holder.get().strip():
+        if self._is_client() and not self.holder.get().strip():
             messagebox.showerror("Holder required", "Enter the full holder name for another client.", parent=self)
             self.holder_entry.focus_set()
             return
@@ -420,7 +457,8 @@ class FADSApp(tk.Tk):
             self.result = result
             self.open_button.configure(state="normal")
             self.status.configure(text=f"Created {result['filename']} — {result['lots']} lots; {result['in_scope']} in scope; {len(result['warnings'])} input warning(s).")
-            messagebox.showinfo("Working file created", f"Saved new workbook:\n{result['output']}\n\nHolder: {result['holder']}\nLots: {result['lots']} ({result['in_scope']} in scope)\nInput warnings: {len(result['warnings'])}\n\nOpen Guide and Reconciliation and validate before filing.", parent=self)
+            review = "Review the single Form 1 Stocks sheet, including transaction-wise details and AO:AQ verify formulas, before filing." if result.get("report_type") == "single" or result.get("single") else "Open Guide and Reconciliation and validate before filing."
+            messagebox.showinfo("Working file created", f"Saved new workbook:\n{result['output']}\n\nHolder: {result['holder']}\nLots: {result['lots']} ({result['in_scope']} in scope)\nInput warnings: {len(result['warnings'])}\n\n{review}", parent=self)
         else:
             exc, _ = result
             self.status.configure(text=f"Generation stopped — {exc}")
@@ -442,8 +480,16 @@ class FADSApp(tk.Tk):
             messagebox.showerror("Could not open report", f"{exc}\n\nOpen this file manually:\n{path}", parent=self)
 
 
-def main():
-    FADSApp().mainloop()
+def main(argv=None, initial_mode=None):
+    if argv is not None:
+        import argparse
+
+        parser = argparse.ArgumentParser(description="Open the FADS 2026 desktop GUI.")
+        parser.add_argument("--single", "--single-sheet", dest="single", action="store_true", help="Open in simplified single-sheet mode")
+        parser.add_argument("--client", action="store_true", help="Open in another-client mode")
+        args = parser.parse_args(argv)
+        initial_mode = "single" if args.single else ("client" if args.client else "original")
+    FADSApp(initial_mode or "original").mainloop()
 
 
 if __name__ == "__main__":

@@ -83,7 +83,12 @@ def _browser_payload(payload):
     _market(payload)
     payload = dict(payload)
     payload["source_dir"] = str(source)
-    default = service.suggested_output(payload.get("holder") or service.ORIGINAL_HOLDER, bool(payload.get("original")), source_dir=source)
+    report_type = service._report_type(payload)
+    payload.setdefault("report_type", report_type)
+    payload.setdefault("mode", report_type)
+    payload.setdefault("single", report_type == "single")
+    payload.setdefault("original", report_type == "original")
+    default = service.suggested_output(payload.get("holder") or service.ORIGINAL_HOLDER, report_type == "original", source_dir=source, single=report_type == "single")
     payload["output"] = str(_output_path(payload.get("output") or default))
     return payload
 
@@ -156,7 +161,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_response(HTTPStatus.NO_CONTENT)
                 self.end_headers()
             elif parsed.path == "/api/state":
-                self._json(service.initial_state())
+                self._json(service.initial_state(getattr(self.server, "initial_mode", "original")))
             elif parsed.path == "/api/scan":
                 query = parse_qs(parsed.query)
                 self._json(service.scan_source(_workspace_path(query.get("path", [str(SOURCE)])[0])))
@@ -247,13 +252,14 @@ class Handler(BaseHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address):
+    def __init__(self, address, initial_mode="original"):
         self.generated = set()
+        self.initial_mode = initial_mode if initial_mode in {"original", "single", "client"} else "original"
         super().__init__(address, Handler)
 
 
-def main(host="127.0.0.1", port=8000, open_browser=True):
-    server = Server((host, port))
+def main(host="127.0.0.1", port=8000, open_browser=True, initial_mode="original"):
+    server = Server((host, port), initial_mode=initial_mode)
     display_host = "127.0.0.1" if host == "0.0.0.0" else host
     print(f"FADS 2026 GUI: http://{display_host}:{server.server_port}", flush=True)
     if open_browser:

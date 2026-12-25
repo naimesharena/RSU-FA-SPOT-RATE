@@ -5,6 +5,7 @@ import unittest
 import zipfile
 from datetime import date, datetime
 from pathlib import Path
+from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 
@@ -15,7 +16,7 @@ BASE = Path(__file__).resolve().parents[1]
 ROOT = BASE.parent
 CODE = BASE / "code"
 sys.path.insert(0, str(CODE))
-from build_report import SHEET, ReportError, build_report
+from build_report import SHEET, ReportError, build_report, main, market_path
 
 
 class SimplifiedSingleSheetTests(unittest.TestCase):
@@ -189,6 +190,16 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
             self.assert_number(delivered[SHEET]["P12"].value, 15645271.999874122)
         finally:
             delivered.close()
+
+    def test_gui_launcher_and_individual_market_override(self):
+        # --gui/--web on this standalone code delegates to the previous GUI, preselected to single-sheet.
+        with patch("build_report._launch_previous_gui", return_value=0) as launch:
+            self.assertEqual(main(["--web", "--no-browser", "--port", "8123"]), 0)
+        launch.assert_called_once_with(web=True, host="127.0.0.1", port=8123, open_browser=False)
+        # GUI market overrides may be individual files in different folders.
+        explicit = Path(self.temp.name) / "custom-stock.xlsx"
+        explicit.write_bytes(b"placeholder")
+        self.assertEqual(market_path(BASE / "inputs", None, "US_Stock_History.xlsx", explicit), explicit.resolve())
 
     def test_existing_layout_and_original_protection(self):
         original_hash = hashlib.sha256(self.original_path.read_bytes()).digest()

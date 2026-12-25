@@ -49,9 +49,13 @@ On Windows, `py run_app.py` also works. Tkinter is normally included with Window
 python run_app.py --web
 # Headless / remote preview: bind explicitly and do not open a local browser
 python run_app.py --web --host 0.0.0.0 --port 8000 --no-browser
+# Simplified single-sheet report (same GUI, preselected mode):
+python run_app.py --single
+python run_app.py --single --web
+python FADS-2026-Single-Sheet/code/build_report.py --gui
 ```
 
-The interface follows the original GUI: a pinned **Generate new Excel working file** action, ticker-to-stock-sheet mapping, and separate **G&L Sales**, **ByStatus Holdings**, **PDF Statements** and **Prior workbook** tabs (plus **Other / lots**). Existing broker, prior and market files are preloaded; no renaming or folder restructuring is required. The default **Original supplied report** mode reproduces the original holder and calculation into `FADS_2026_Form_1_Stock_Report_original.xlsx`, leaving the committed original workbook untouched. Select **Another client / selected inputs** to enter a holder and add/remove files, browse a source folder or override stock/RBI/SBI workbooks. Matching ticker sheets are selected automatically; custom worksheet names can be mapped manually. The output field can be changed before generation; the browser also provides a download link. The desktop GUI can save anywhere; the browser saves inside `FADS-2026/` and accepts local uploads.
+The interface follows the original GUI: a pinned **Generate new Excel working file** action, ticker-to-stock-sheet mapping, and separate **G&L Sales**, **ByStatus Holdings**, **PDF Statements** and **Prior workbook** tabs (plus **Other / lots**). Existing broker, prior and market files are preloaded; no renaming or folder restructuring is required. The default **Original supplied report** mode reproduces the original holder and calculation into `FADS_2026_Form_1_Stock_Report_original.xlsx`, leaving the committed original workbook untouched. Select **Single-sheet simplified** to generate the one-worksheet report (`Form 1 Stocks` summary plus transaction-wise details and AO:AQ Rule 3 verify formulas) through the same GUI/service; it reads the expanded broker workbooks in the selected source folder, supports individual stock/RBI/SBI overrides, and ignores the GUI file selections/mappings. Select **Another client / selected inputs** to enter a holder and add/remove files, browse a source folder or override stock/RBI/SBI workbooks. Matching ticker sheets are selected automatically; custom worksheet names can be mapped manually. The output field can be changed before generation; the browser also provides a download link. The desktop GUI can save anywhere; the browser saves inside `FADS-2026/` and accepts local uploads.
 
 ## Use the same folders for another client
 

@@ -48,6 +48,39 @@ class GuiServiceTests(unittest.TestCase):
         self.assertEqual(len(state["stock_sheets"]), 15)
         self.assertEqual({Path(path).name for path in state["market"].values()}, set(inputs.MARKET_FILES.values()))
 
+    def test_single_sheet_initial_state_and_generation(self):
+        state = service.initial_state("single")
+        self.assertEqual(state["report_type"], "single")
+        self.assertTrue(state["single"])
+        self.assertFalse(state["original"])
+        self.assertEqual(state["holder"], service.ORIGINAL_HOLDER)
+        self.assertEqual(Path(state["output"]).name, "FADS_2026_Single_Sheet_Report.xlsx")
+        output = self.root / "gui-single.xlsx"
+        result = service.generate({"report_type": "single", "holder": service.ORIGINAL_HOLDER,
+                                   "source_dir": str(service.SOURCE), "output": str(output),
+                                   "market": service.scan_source(service.SOURCE)["market"]})
+        self.assertTrue(result["single"])
+        self.assertEqual(result["report_type"], "single")
+        self.assertEqual(result["lots"], 21)
+        self.assertEqual(result["in_scope"], 20)
+        self.assertEqual([group["id"] for group in result["groups"]], ["AMD-H", "AMD-S", "QCOM-H"])
+        self.assertAlmostEqual(result["working_total"], 15645271.999874122)
+        self.assertTrue(any("GUI file selections are ignored" in warning for warning in result["warnings"]))
+        values = openpyxl.load_workbook(output, data_only=True)
+        formulas = openpyxl.load_workbook(output, data_only=False)
+        try:
+            self.assertEqual(values.sheetnames, ["Form 1 Stocks"])
+            ws = values["Form 1 Stocks"]
+            self.assertEqual(ws.dimensions, "A1:AQ37")
+            self.assertAlmostEqual(ws["P12"].value, 15645271.999874122)
+            self.assertEqual(ws["AO5"].value, "VERIFY • RULE 3 WORKINGS")
+            self.assertEqual(formulas["Form 1 Stocks"]["M7"].value, '=IF(COUNT(AQ7,Y7)=2,AQ7*Y7,"")')
+            self.assertIn("SUM(O17,O18", formulas["Form 1 Stocks"]["O7"].value)
+        finally:
+            values.close(); formulas.close()
+        with self.assertRaisesRegex(inputs.InputError, "must not overwrite the original report"):
+            service.generate({"report_type": "single", "output": str(service.ORIGINAL_REPORT)})
+
     def test_explicit_files_override_automatic_discovery_including_empty_optional(self):
         aapl = self.lots("aapl.csv", "AAPL")
         msft = self.lots("msft.csv", "MSFT")
@@ -217,7 +250,7 @@ class DesktopGuiTests(unittest.TestCase):
         self.assertEqual([row[0] for row in app.map_rows], ["AMD", "QCOM"])
         self.assertEqual(app.holder_entry["state"], "readonly")
         self.assertEqual(app.generate_button["text"], "Generate new Excel working file")
-        app.original.set(False)
+        app.report_type.set("client")
         app._set_mode()
         self.assertEqual(app.holder.get(), "")
         self.assertEqual(app.holder_entry["state"], "normal")
@@ -226,10 +259,22 @@ class DesktopGuiTests(unittest.TestCase):
         self.assertEqual(Path(app.output.get()).name, "FADS_2026_Form_1_Stock_Report_gui-client.xlsx")
         self.assertEqual(app._mapping(), {"AMD": "AMD", "QCOM": "QCOM"})
         self.assertEqual(len(app._payload()["files"]["pdf"]), 8)
-        app.original.set(True)
+        app.report_type.set("single")
+        app._set_mode()
+        self.assertEqual(app.holder.get(), service.ORIGINAL_HOLDER)
+        self.assertEqual(app.holder_entry["state"], "normal")
+        self.assertEqual(app.source_button["state"], "normal")
+        self.assertEqual(app.file_buttons["gl"][0]["state"], "disabled")
+        self.assertEqual(Path(app.output.get()).name, "FADS_2026_Single_Sheet_Report.xlsx")
+        payload = app._payload()
+        self.assertEqual(payload["report_type"], "single")
+        self.assertTrue(payload["single"])
+        self.assertFalse(payload["original"])
+        app.report_type.set("original")
         app._set_mode()
         self.assertEqual(app.holder.get(), service.ORIGINAL_HOLDER)
         self.assertEqual(app.holder_entry["state"], "readonly")
+        self.assertEqual(app.source_button["state"], "disabled")
         self.assertEqual(Path(app.output.get()).name, "FADS_2026_Form_1_Stock_Report_original.xlsx")
 
 
@@ -259,6 +304,7 @@ class BrowserGuiTests(unittest.TestCase):
         status, html = self.request("GET", "/")
         self.assertEqual(status, 200)
         self.assertIn(b"Generate new Excel working file", html)
+        self.assertIn(b"Single-sheet simplified", html)
         self.assertEqual(self.request("GET", "/styles.css")[0], 200)
         self.assertEqual(self.request("GET", "/app.js")[0], 200)
         status, data = self.request("GET", "/api/state")
@@ -271,6 +317,49 @@ class BrowserGuiTests(unittest.TestCase):
         status, data = self.request("GET", "/api/exists?" + urlencode({"path": service.ORIGINAL_REPORT.name}))
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(data), {"exists": True, "original": True})
+
+    def test_single_initial_mode_and_generation(self):
+        server = web_gui.Server(("127.0.0.1", 0), initial_mode="single")
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        output_path = BASE / "test-single-browser.xlsx"
+        try:
+            connection = HTTPConnection("127.0.0.1", server.server_port, timeout=30)
+            connection.request("GET", "/api/state")
+            response = connection.getresponse()
+            state = json.loads(response.read())
+            connection.close()
+            self.assertEqual(response.status, 200)
+            self.assertEqual(state["report_type"], "single")
+            self.assertTrue(state["single"])
+            self.assertEqual(Path(state["output"]).name, "FADS_2026_Single_Sheet_Report.xlsx")
+            payload = {"report_type": "single", "mode": "single", "single": True, "original": False,
+                       "holder": state["holder"], "source_dir": state["source_dir"], "output": output_path.name,
+                       "files": state["files"], "market": state["market"], "ticker_sheets": state["ticker_sheets"]}
+            # Use this dedicated single-mode server for the POST as well.
+            connection = HTTPConnection("127.0.0.1", server.server_port, timeout=30)
+            connection.request("POST", "/api/generate", json.dumps(payload), {"Content-Type": "application/json"})
+            response = connection.getresponse()
+            data = response.read()
+            status = response.status
+            connection.close()
+            self.assertEqual(status, 200, data.decode("utf-8", "replace"))
+            result = json.loads(data)
+            self.assertEqual(result["report_type"], "single")
+            self.assertTrue(result["single"])
+            self.assertAlmostEqual(result["working_total"], 15645271.999874122)
+            self.assertTrue(result["download"].startswith("/api/download?path="))
+            values = openpyxl.load_workbook(output_path, data_only=True)
+            try:
+                self.assertEqual(values.sheetnames, ["Form 1 Stocks"])
+                self.assertEqual(values["Form 1 Stocks"].dimensions, "A1:AQ37")
+                self.assertAlmostEqual(values["Form 1 Stocks"]["P12"].value, 15645271.999874122)
+            finally:
+                values.close()
+        finally:
+            server.shutdown(); server.server_close(); thread.join(timeout=5)
+            if output_path.is_file():
+                output_path.unlink()
 
     def test_upload_is_reusable_and_outside_paths_are_rejected(self):
         boundary = "fads-test-boundary"

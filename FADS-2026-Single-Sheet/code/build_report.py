@@ -194,8 +194,10 @@ def existing_file(candidates):
     return None
 
 
-def market_path(input_dir, market_dir, filename):
+def market_path(input_dir, market_dir, filename, explicit_path=None):
     candidates = []
+    if explicit_path:
+        candidates.append(Path(explicit_path).expanduser())
     if market_dir:
         candidates.append(Path(market_dir) / filename)
     candidates.extend([input_dir / "market" / filename, input_dir / filename, BUNDLED_INPUTS / "market" / filename])
@@ -649,7 +651,7 @@ def resolve_output(input_dir, holder, output, output_dir):
     return result
 
 
-def build_report(holder=DEFAULT_HOLDER, input_dir=None, output=None, output_dir=None, market_dir=None, use_source=False):
+def build_report(holder=DEFAULT_HOLDER, input_dir=None, output=None, output_dir=None, market_dir=None, use_source=False, market_files=None):
     holder = str(holder or "").strip() or DEFAULT_HOLDER
     input_path = Path(input_dir).expanduser().resolve() if input_dir else BUNDLED_INPUTS.resolve()
     if use_source and input_dir and input_path != BUNDLED_INPUTS.resolve():
@@ -664,12 +666,14 @@ def build_report(holder=DEFAULT_HOLDER, input_dir=None, output=None, output_dir=
     if not prior_files:
         warnings.append("No prior workbook found; historical acquisition cost (AE) will be blank.")
     lots = parse_lots(broker_paths(input_path), prior, warnings)
-    stock_path = market_path(input_path, market_dir, MARKET_FILES["stock"])
-    rbi_path = market_path(input_path, market_dir, MARKET_FILES["rbi"])
-    sbi_path = market_path(input_path, market_dir, MARKET_FILES["sbi"])
+    market_files = market_files if isinstance(market_files, dict) else {}
+    stock_path = market_path(input_path, market_dir, MARKET_FILES["stock"], market_files.get("stock"))
+    rbi_path = market_path(input_path, market_dir, MARKET_FILES["rbi"], market_files.get("rbi"))
+    sbi_path = market_path(input_path, market_dir, MARKET_FILES["sbi"], market_files.get("sbi"))
     stocks = parse_stock(stock_path)
-    fx = calculate(lots, stocks, parse_fx(rbi_path, ("RBI REFERENCE RATE", "Rate Per 1 FC", "Rate")),
-                   parse_fx(sbi_path, ("TT BUY",)), warnings)
+    rbi_data = parse_fx(rbi_path, ("RBI REFERENCE RATE", "Rate Per 1 FC", "Rate"))
+    sbi_data = parse_fx(sbi_path, ("TT BUY",))
+    fx = calculate(lots, stocks, rbi_data, sbi_data, warnings)
     groups = make_groups(lots)
     if not groups:
         raise ReportError("No lots are in scope at 31-Mar-2026.")
@@ -974,7 +978,29 @@ def build_report(holder=DEFAULT_HOLDER, input_dir=None, output=None, output_dir=
     wb.close()
     return {"output": output_path, "holder": holder, "lots": lots, "groups": groups, "detail_lots": detail, "fx": fx,
             "warnings": warnings, "manual_row": manual_row, "total_row": total_row,
+            "stock_rows": sum(len(rows) for rows in stocks.values()), "rbi_rows": len(rbi_data), "sbi_rows": len(sbi_data),
             "detail_first_row": detail_first_row, "detail_last_row": detail_last_row, "last_row": detail_last_row}
+
+
+def _launch_previous_gui(web=False, host="127.0.0.1", port=8000, open_browser=True):
+    """Open the previous FADS GUI (FADS-2026/run_app.py) preselected to single-sheet mode."""
+    previous = BASE.parent / "FADS-2026"
+    if not (previous / "run_app.py").is_file():
+        raise ReportError(
+            "The previous GUI (FADS-2026/run_app.py) was not found next to this folder. "
+            "Use the CLI options instead, e.g. python code/build_report.py."
+        )
+    if str(previous) not in sys.path:
+        sys.path.insert(0, str(previous))
+    from run_app import main as gui_main
+
+    argv = ["--single"]
+    if web:
+        argv.append("--web")
+    argv += ["--host", str(host), "--port", str(port)]
+    if not open_browser:
+        argv.append("--no-browser")
+    return gui_main(argv) or 0
 
 
 def main(argv=None):
@@ -985,7 +1011,19 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, help="Output .xlsx path (default: output/FADS_2026_Single_Sheet_Report.xlsx)")
     parser.add_argument("--output-dir", type=Path, help="Output folder; filename is generated automatically")
     parser.add_argument("--market-dir", type=Path, help="Optional override folder for the three market workbooks")
+    parser.add_argument("--gui", action="store_true", help="Open the previous FADS GUI in simplified single-sheet mode")
+    parser.add_argument("--web", action="store_true", help="Open the previous browser GUI in simplified single-sheet mode")
+    parser.add_argument("--host", default="127.0.0.1", help="Browser GUI bind address for --web (default: 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=8000, help="Browser GUI port for --web (default: 8000)")
+    parser.add_argument("--no-browser", action="store_true", help="Do not automatically open a browser window for --web")
     args = parser.parse_args(argv)
+    if args.gui or args.web:
+        if args.gui and args.web:
+            parser.error("Choose either --gui or --web, not both.")
+        try:
+            return _launch_previous_gui(web=args.web, host=args.host, port=args.port, open_browser=not args.no_browser)
+        except (ReportError, OSError) as exc:
+            parser.exit(2, f"Error: {exc}\n")
     try:
         result = build_report(holder=args.holder, input_dir=args.input_dir, output=args.output,
                               output_dir=args.output_dir, market_dir=args.market_dir, use_source=args.source)

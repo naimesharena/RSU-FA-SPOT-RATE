@@ -1,6 +1,6 @@
 # FADS 2026 – simplified single-sheet stock report
 
-This folder is an isolated copy for **DEEPAK KUMAR SINGH**. The original workbook, `FADS-2026/FADS_2026_Form_1_Stock_Report.xlsx`, is not modified.
+This folder is an isolated copy for **DEEPAK KUMAR SINGH**. The original workbook, `FADS-2026/FADS_2026_Form_1_Stock_Report.xlsx`, is not modified. The simplified report is now also wired into the previous FADS GUI as its **Single-sheet simplified** mode, so there is one GUI/code path for the original, single-sheet and another-client reports; this standalone generator remains available without the GUI.
 
 ## Deliverable
 
@@ -44,6 +44,24 @@ python FADS-2026-Single-Sheet/code/build_report.py --input-dir FADS-2026/source 
 ```
 
 Use `--output` or `--output-dir` to choose a separate output location. `--market-dir` can override the bundled market files. The generator refuses to overwrite the original report or files/folders under `code/` and `inputs/`.
+
+## Use the previous GUI (recommended)
+
+From the repository root, the existing launcher opens the same desktop/browser GUI preselected to the simplified mode:
+
+```bash
+python FADS-2026/run_app.py --single
+python FADS-2026/run_app.py --single --web
+```
+
+Equivalently, this standalone code delegates to that GUI:
+
+```bash
+python code/build_report.py --gui
+python code/build_report.py --web
+```
+
+In **Single-sheet simplified** mode, choose the source folder if needed and optionally override the stock/RBI/SBI workbooks individually, then click **Generate new Excel working file**. It reads the expanded broker workbooks in that source folder; GUI file-tab selections and ticker-sheet mappings are ignored in this mode (they remain available in Another-client mode). The GUI protects the original workbook and source folders in the same way as the CLI.
 
 ## Verify
 

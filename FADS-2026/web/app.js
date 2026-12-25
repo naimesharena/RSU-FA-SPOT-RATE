@@ -9,7 +9,7 @@
   };
   const markets = {stock: 'US_Stock_History.xlsx', rbi: 'RBI_USD.xlsx', sbi: 'SBI_TT_BUY_USD.xlsx'};
   const $ = (id) => document.getElementById(id);
-  const state = {original: true, holder: '', source_dir: '', output: '', files: {}, market: {}, tickers: [], stock_sheets: [], ticker_sheets: {}};
+  const state = {report_type: 'original', mode: 'original', single: false, original: true, holder: '', source_dir: '', output: '', files: {}, market: {}, tickers: [], stock_sheets: [], ticker_sheets: {}};
   let activeTab = 'gl'; let originalHolder = ''; let bundled = {}; let outputCustom = false; let busy = false; let selected = new Set(); let pendingMarket = '';
 
   function displayPath(path) {
@@ -21,7 +21,8 @@
   }
   function filename(path) { return path ? path.split(/[\\/]/).pop() : ''; }
   function slug(value) { return value.trim().toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, '-').replace(/^-+|-+$/g, '').replace(/-+/g, '-'); }
-  function suggestedOutput() { return state.original ? 'FADS_2026_Form_1_Stock_Report_original.xlsx' : (slug(state.holder) ? `FADS_2026_Form_1_Stock_Report_${slug(state.holder)}.xlsx` : ''); }
+  function currentMode() { return state.report_type || state.mode || (state.single ? 'single' : (state.original ? 'original' : 'client')); }
+  function suggestedOutput() { const mode = currentMode(); return mode === 'single' ? 'FADS_2026_Single_Sheet_Report.xlsx' : (mode === 'original' ? 'FADS_2026_Form_1_Stock_Report_original.xlsx' : (slug(state.holder) ? `FADS_2026_Form_1_Stock_Report_${slug(state.holder)}.xlsx` : '')); }
   function status(text, type = '') { $('status').textContent = text; $('status').className = type; }
   function error(text) { status(text, 'error'); }
   function setOutput() { if (!outputCustom) { state.output = suggestedOutput(); $('output').value = state.output; $('output').title = state.output; } }
@@ -35,16 +36,17 @@
   }
   function json(data) { return {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)}; }
   function controls() {
-    const disabled = state.original || busy;
-    $('holder').readOnly = state.original || busy;
-    $('source').disabled = disabled; $('reload-source').disabled = disabled;
-    $('refresh-mapping').disabled = disabled; $('reset-market').disabled = disabled;
-    document.querySelectorAll('.market-upload').forEach(button => { button.disabled = disabled; });
-    $('add-files').disabled = disabled;
-    $('remove-files').disabled = disabled || !selected.size;
-    $('select-all').disabled = disabled || !(state.files[activeTab] || []).length;
-    document.querySelectorAll('#mapping-body input, #mapping-body select').forEach(control => { control.disabled = disabled; });
-    document.querySelectorAll('#files-body input').forEach(control => { control.disabled = disabled; });
+    const mode = currentMode(); const client = mode === 'client'; const original = mode === 'original';
+    const locked = !client || busy;
+    $('holder').readOnly = original || busy;
+    $('source').disabled = original || busy; $('reload-source').disabled = original || busy;
+    $('refresh-mapping').disabled = locked; $('reset-market').disabled = original || busy;
+    document.querySelectorAll('.market-upload').forEach(button => { button.disabled = original || busy; });
+    $('add-files').disabled = locked;
+    $('remove-files').disabled = locked || !selected.size;
+    $('select-all').disabled = locked || !(state.files[activeTab] || []).length;
+    document.querySelectorAll('#mapping-body input, #mapping-body select').forEach(control => { control.disabled = locked; });
+    document.querySelectorAll('#files-body input').forEach(control => { control.disabled = locked; });
     $('generate').disabled = busy;
     $('output').disabled = busy; $('reset-output').disabled = busy;
     document.querySelectorAll('input[name="mode"]').forEach(input => { input.disabled = busy; });
@@ -107,11 +109,14 @@
     try { const details = await api(`/api/scan?path=${encodeURIComponent(path || 'source')}`); Object.assign(state, details); render(); status('Source folder loaded — existing broker, prior and statement files were discovered.'); }
     catch (exc) { error(exc.message); }
   }
-  async function setMode(original) {
-    state.original = original; outputCustom = false; selected.clear();
-    if (original) { state.holder = originalHolder; await reloadSource('source'); }
+  async function setMode(mode) {
+    if (typeof mode === 'boolean') mode = mode ? 'original' : 'client';
+    state.report_type = mode; state.mode = mode; state.single = mode === 'single'; state.original = mode === 'original';
+    outputCustom = false; selected.clear();
+    document.querySelectorAll('input[name="mode"]').forEach(input => { input.checked = input.value === mode; });
+    if (mode === 'original' || mode === 'single') { state.holder = originalHolder; await reloadSource('source'); }
     else if (state.holder === originalHolder) { state.holder = ''; }
-    $('source-hint').textContent = original ? 'Original mode uses supplied source files. Select Another client to edit files or holder.' : 'Enter a holder, then add/remove files or select a source folder. No folder or filename changes are required.';
+    $('source-hint').textContent = mode === 'original' ? 'Original mode uses supplied source files. Select Another client to edit files or holder.' : (mode === 'single' ? 'Single-sheet mode creates one Form 1 Stocks sheet with transaction-wise details and AO:AQ verify formulas. File selections and mappings are ignored.' : 'Enter a holder, then add/remove files or select a source folder. No folder or filename changes are required.');
     setOutput(); render();
   }
   function filePicker() { const picker = $('file-picker'); picker.accept = tabs[activeTab][3]; picker.value = ''; picker.click(); }
@@ -129,7 +134,7 @@
   }
   async function generate() {
     if (busy) return;
-    if (!state.original && !state.holder.trim()) { error('Enter the full holder name for another client.'); $('holder').focus(); return; }
+    if (currentMode() === 'client' && !state.holder.trim()) { error('Enter the full holder name for another client.'); $('holder').focus(); return; }
     if (!state.output.trim()) { error('Enter an output Excel filename.'); $('output').focus(); return; }
     if (!/\.xlsx$/i.test(state.output.trim())) { error('Output must end in .xlsx.'); $('output').focus(); return; }
     busy = true; controls(); status('Generating workbook from selected sources…'); $('result').hidden = true;
@@ -137,7 +142,8 @@
       const exists = await api(`/api/exists?path=${encodeURIComponent(state.output)}`);
       if (exists.original) throw new Error('The original workbook is preserved. Choose a different output filename.');
       if (exists.exists && !window.confirm(`Replace the existing workbook ${filename(state.output)}?`)) { status('Generation cancelled — the existing workbook was not changed.'); return; }
-      const result = await api('/api/generate', json({...state, ticker_sheets: mapping()}));
+      const mode = currentMode();
+      const result = await api('/api/generate', json({...state, report_type: mode, mode, single: mode === 'single', original: mode === 'original', ticker_sheets: mapping()}));
       $('result').hidden = false; $('result-text').textContent = `${result.holder} • ${result.lots} lots (${result.in_scope} in scope) • ${result.warnings.length} input warning(s) • RBI ${result.fx_date} ₹${result.fx_rate.toLocaleString('en-IN', {minimumFractionDigits: 4, maximumFractionDigits: 4})}`;
       $('download').href = result.download; $('download').hidden = false;
       $('warnings').hidden = !result.warnings.length; $('warning-list').replaceChildren(); result.warnings.forEach(warning => $('warning-list').append(element('li', warning)));
@@ -146,7 +152,7 @@
     finally { busy = false; controls(); }
   }
 
-  document.querySelectorAll('input[name="mode"]').forEach(input => input.addEventListener('change', () => setMode(input.value === 'original')));
+  document.querySelectorAll('input[name="mode"]').forEach(input => input.addEventListener('change', () => setMode(input.value)));
   $('holder').addEventListener('input', () => { state.holder = $('holder').value; setOutput(); });
   $('source').addEventListener('keydown', event => { if (event.key === 'Enter') reloadSource($('source').value); });
   $('reload-source').addEventListener('click', () => reloadSource($('source').value));
@@ -162,5 +168,5 @@
   $('reset-market').addEventListener('click', async () => { state.market = {...bundled}; renderMarkets(); await refresh(); status('Bundled stock, RBI and SBI workbooks restored.'); });
   $('generate').addEventListener('click', generate);
 
-  api('/api/state').then(details => { Object.assign(state, details); originalHolder = state.holder; bundled = {...state.market}; state.output = filename(state.output); render(); status(details.status || 'Ready — existing source files are loaded.'); }).catch(exc => error(exc.message));
+  api('/api/state').then(details => { Object.assign(state, details); originalHolder = details.original_holder || state.holder; bundled = {...state.market}; state.output = filename(state.output); document.querySelectorAll('input[name="mode"]').forEach(input => { input.checked = input.value === currentMode(); }); $('source-hint').textContent = currentMode() === 'single' ? 'Single-sheet mode creates one Form 1 Stocks sheet with transaction-wise details and AO:AQ verify formulas. File selections and mappings are ignored.' : $('source-hint').textContent; render(); status(details.status || 'Ready — existing source files are loaded.'); }).catch(exc => error(exc.message));
 })();
