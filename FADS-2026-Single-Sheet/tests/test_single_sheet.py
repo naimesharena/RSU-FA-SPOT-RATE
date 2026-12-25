@@ -340,7 +340,7 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
             app = module.SingleSheetApp()
         self.assertIn("Single-Sheet", app.window_title)
         self.assertEqual(app.holder.get(), "DEEPAK KUMAR SINGH")
-        self.assertEqual(Path(app.source.get()), BASE / "inputs")
+        self.assertFalse(hasattr(app, "source"))  # no source-folder field; file tabs are the inputs
         self.assertEqual(Path(app.output.get()), BASE / "output" / "FADS_2026_Single_Sheet_Report.xlsx")
         self.assertEqual(app.open_button["state"], "disabled")
         self.assertEqual(len(app.trees["gl"].get_children()), 2)
@@ -351,11 +351,19 @@ class SimplifiedSingleSheetTests(unittest.TestCase):
         self.assertEqual(Path(app.market["stock"].get()).name, "US_Stock_History.xlsx")
         self.assertEqual(Path(app.market["rbi"].get()).name, "RBI_USD.xlsx")
         payload = app._payload()
-        self.assertTrue({"holder", "input_dir", "output", "market"} <= set(payload))
+        self.assertTrue({"holder", "output", "broker_files", "prior_files", "market"} <= set(payload))
+        self.assertEqual(len(payload["broker_files"]), 4)
+        self.assertEqual(payload["prior_files"], [])
         # The GUI backend generates the same one-sheet workbook.
         output = Path(self.temp.name) / "gui.xlsx"
         result = module.generate_report({**payload, "output": str(output)})
         self.assertAlmostEqual(sum(g["asset"] for g in result["groups"]), 15645271.999874122)
+        # File-tab selection drives generation: AMD-only files yield only AMD groups.
+        amd_files = [p for p in payload["broker_files"] if "amd" in Path(p).name.lower()]
+        amd_result = module.generate_report({**payload, "broker_files": amd_files, "output": str(Path(self.temp.name) / "gui-amd.xlsx")})
+        self.assertEqual([g["id"] for g in amd_result["groups"]], ["AMD-H", "AMD-S"])
+        with self.assertRaisesRegex(ReportError, "No broker"):
+            module.generate_report({**payload, "broker_files": [], "output": str(Path(self.temp.name) / "gui-none.xlsx")})
         wb = openpyxl.load_workbook(output, data_only=True)
         try:
             self.assertEqual(wb.sheetnames, [SHEET])

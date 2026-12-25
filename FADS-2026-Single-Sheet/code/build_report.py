@@ -650,7 +650,7 @@ def resolve_output(input_dir, holder, output, output_dir):
     return result
 
 
-def build_report(holder=DEFAULT_HOLDER, input_dir=None, output=None, output_dir=None, market_dir=None, use_source=False, market_files=None):
+def build_report(holder=DEFAULT_HOLDER, input_dir=None, output=None, output_dir=None, market_dir=None, use_source=False, market_files=None, broker_files=None, prior_files=None):
     holder = str(holder or "").strip() or DEFAULT_HOLDER
     input_path = Path(input_dir).expanduser().resolve() if input_dir else BUNDLED_INPUTS.resolve()
     if use_source and input_dir and input_path != BUNDLED_INPUTS.resolve():
@@ -660,11 +660,24 @@ def build_report(holder=DEFAULT_HOLDER, input_dir=None, output=None, output_dir=
     output_path = resolve_output(input_path, holder, output, output_dir)
     warnings = []
 
-    prior_files = previous_paths(input_path)
-    prior = parse_prior(prior_files, warnings)
-    if not prior_files:
+    if prior_files is not None:
+        prior_file_paths = [Path(p).expanduser().resolve() for p in prior_files if Path(p).expanduser().is_file()]
+    else:
+        prior_file_paths = previous_paths(input_path)
+    prior = parse_prior(prior_file_paths, warnings)
+    if not prior_file_paths:
         warnings.append("No prior workbook found; historical acquisition cost (AE) will be blank.")
-    lots = parse_lots(broker_paths(input_path), prior, warnings)
+    if broker_files is not None:
+        broker_list = []
+        for item in broker_files:
+            candidate = Path(item).expanduser().resolve()
+            if candidate.is_file() and candidate.suffix.lower() in {".xlsx", ".xlsm"} and candidate not in broker_list:
+                broker_list.append(candidate)
+        if not broker_list:
+            raise ReportError("No broker .xlsx files selected. Add broker workbooks in the Transaction & statement files tabs (GUI) or place them in inputs/broker/.")
+    else:
+        broker_list = broker_paths(input_path)
+    lots = parse_lots(broker_list, prior, warnings)
     market_files = market_files if isinstance(market_files, dict) else {}
     stock_path = market_path(input_path, market_dir, MARKET_FILES["stock"], market_files.get("stock"))
     rbi_path = market_path(input_path, market_dir, MARKET_FILES["rbi"], market_files.get("rbi"))
@@ -989,10 +1002,13 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, help="Output .xlsx path (default: output/FADS_2026_Single_Sheet_Report.xlsx)")
     parser.add_argument("--output-dir", type=Path, help="Output folder; filename is generated automatically")
     parser.add_argument("--market-dir", type=Path, help="Optional override folder for the three market workbooks")
+    parser.add_argument("--broker-file", dest="broker_files", action="append", metavar="PATH", help="Explicit broker workbook to read (repeatable; overrides scanning inputs/broker/)")
+    parser.add_argument("--prior-file", dest="prior_files", action="append", metavar="PATH", help="Optional prior workbook for column AE (repeatable)")
     args = parser.parse_args(argv)
     try:
         result = build_report(holder=args.holder, input_dir=args.input_dir, output=args.output,
-                              output_dir=args.output_dir, market_dir=args.market_dir, use_source=args.source)
+                              output_dir=args.output_dir, market_dir=args.market_dir, use_source=args.source,
+                              broker_files=args.broker_files, prior_files=args.prior_files)
     except (ReportError, OSError) as exc:
         parser.exit(2, f"Error: {exc}\n")
     print(f"Created: {result['output']}")

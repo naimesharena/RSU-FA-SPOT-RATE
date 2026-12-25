@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Tkinter GUI for the simplified single-sheet FADS 2026 report.
 
-Same layout as the previous FADS GUI (holder/source/output, stock and
+Same layout as the previous FADS GUI (holder/output, stock and
 exchange-rate sources, source-worksheet mapping, transaction file tabs),
-but only for the single-sheet version and only using this folder:
-``python run_app.py`` (or double-click Run-GUI.bat).
+but only for the single-sheet version and only using this folder.
+There is no source-folder field: the files listed/selected in the
+Transaction & statement files tabs are exactly what gets read.
+Launch with ``python run_app.py`` (or double-click Run-GUI.bat).
 """
 from __future__ import annotations
 
@@ -21,18 +23,21 @@ from tkinter import filedialog, messagebox, ttk
 sys.path.insert(0, str(Path(__file__).resolve().parent / "code"))
 import openpyxl
 
-from build_report import BASE, BUNDLED_INPUTS, DEFAULT_HOLDER, MARKET_FILES, ReportError, build_report
+from build_report import BASE, BUNDLED_INPUTS, DEFAULT_HOLDER, ISSUERS, MARKET_FILES, ReportError, build_report
 
 DEFAULT_OUTPUT = BASE / "output" / "FADS_2026_Single_Sheet_Report.xlsx"
+BUNDLED_MARKET = BUNDLED_INPUTS / "market"
 TABS = {
-    "gl": ("G&L Sales", "G&L Expanded — sale transactions"),
-    "holdings": ("ByStatus Holdings", "ByStatus Expanded — Sellable holdings lots"),
-    "pdf": ("PDF Statements", "PDF statements — not used by the single-sheet generator"),
-    "prior": ("Prior workbook", "Optional prior FA workbook — column AE reference only"),
-    "other": ("Other / lots", "Other broker workbooks found in the input folder"),
+    "gl": ("G&L Sales", "G&L Expanded — sale transactions", "Add G&L workbook(s)"),
+    "holdings": ("ByStatus Holdings", "ByStatus Expanded — Sellable holdings lots", "Add ByStatus workbook(s)"),
+    "pdf": ("PDF Statements", "PDF statements — kept for reference; not read by the generator", "Add PDF statement(s)"),
+    "prior": ("Prior workbook", "Optional prior FA workbook — column AE reference only", "Add prior workbook(s)"),
+    "other": ("Other / lots", "Other broker workbooks", "Add broker workbook(s)"),
 }
 MARKETS = {"stock": "Stock / market-data workbook", "rbi": "RBI USD reference workbook", "sbi": "SBI TT BUY workbook (historical)"}
 EXCEL_TYPES = [("Excel workbooks", "*.xlsx *.xlsm")]
+PDF_TYPES = [("PDF statements", "*.pdf"), ("Excel workbooks", "*.xlsx *.xlsm")]
+BROKER_TABS = ("gl", "holdings", "other")
 
 
 def _sheetnames(path):
@@ -59,11 +64,9 @@ def _classify(path):
     return "other"
 
 
-def _tickers_from_files(files, stock_sheets):
+def _tickers_from_broker_files(broker_paths, stock_sheets):
+    haystack = " ".join(Path(p).name.upper() for p in broker_paths)
     found = []
-    haystack = " ".join(path.name.upper() for group in files.values() for path in group)
-    from build_report import ISSUERS
-
     for ticker, (issuer, *_rest) in ISSUERS.items():
         first = issuer.split()[0].upper()
         if ticker in haystack or first in haystack:
@@ -73,44 +76,52 @@ def _tickers_from_files(files, stock_sheets):
     return found
 
 
-def scan_inputs(root):
-    """Discover broker/market/prior files in an existing-layout input folder."""
-    root = Path(root).expanduser().resolve()
+def refresh_mappings(broker_paths, stock_path=None):
+    """Tickers + stock sheets implied by the selected broker files and stock workbook."""
+    stock_file = Path(stock_path).expanduser() if stock_path else BUNDLED_MARKET / MARKET_FILES["stock"]
+    if not stock_file.is_file():
+        stock_file = BUNDLED_MARKET / MARKET_FILES["stock"]
+    stock_sheets = _sheetnames(stock_file)
+    tickers = _tickers_from_broker_files(broker_paths, stock_sheets)
+    ticker_sheets = {ticker: ticker if ticker in stock_sheets else "" for ticker in tickers}
+    return {"tickers": tickers, "stock_sheets": stock_sheets, "ticker_sheets": ticker_sheets}
+
+
+def scan_bundled():
+    """Preload the bundled file lists/market defaults (initial GUI state only)."""
     files = {key: [] for key in TABS}
-    broker_dir = root / "broker"
+    broker_dir = BUNDLED_INPUTS / "broker"
     if broker_dir.is_dir():
         for path in sorted(broker_dir.iterdir()):
-            if not path.is_file() or path.name.startswith("~$"):
-                continue
-            if path.suffix.lower() in {".xlsx", ".xlsm", ".pdf"}:
-                files[_classify(path)].append(path)
-    prior_dir = root / "previous"
+            if path.is_file() and not path.name.startswith("~$") and path.suffix.lower() in {".xlsx", ".xlsm", ".pdf"}:
+                files[_classify(path)].append(str(path))
+    prior_dir = BUNDLED_INPUTS / "previous"
     if prior_dir.is_dir():
         for path in sorted(prior_dir.glob("*.xlsx")) + sorted(prior_dir.glob("*.xlsm")):
             if not path.name.startswith("~$"):
-                files["prior"].append(path)
-    market = {}
-    for key, filename in MARKET_FILES.items():
-        candidate = root / "market" / filename
-        market[key] = str(candidate) if candidate.is_file() else ""
-    stock_path = Path(market["stock"]) if market["stock"] else None
-    stock_sheets = _sheetnames(stock_path) if stock_path else []
-    tickers = _tickers_from_files(files, stock_sheets)
-    ticker_sheets = {ticker: ticker if ticker in stock_sheets else "" for ticker in tickers}
-    return {"source_dir": str(root), "files": files, "market": market,
-            "tickers": tickers, "stock_sheets": stock_sheets, "ticker_sheets": ticker_sheets}
+                files["prior"].append(str(path))
+    market = {key: str(BUNDLED_MARKET / filename) if (BUNDLED_MARKET / filename).is_file() else ""
+              for key, filename in MARKET_FILES.items()}
+    broker_paths = [p for key in BROKER_TABS for p in files[key]]
+    return {"files": files, "market": market, **refresh_mappings(broker_paths, market["stock"])}
 
 
 def generate_report(payload):
-    """Validate GUI payload values and build the workbook (shared by GUI/tests)."""
+    """Validate GUI payload values and build the workbook (shared by GUI/tests).
+
+    The broker/prior files listed in the GUI tabs are passed explicitly;
+    there is no source-folder input.
+    """
     holder = str(payload.get("holder") or "").strip() or DEFAULT_HOLDER
-    input_dir = str(payload.get("input_dir") or payload.get("source_dir") or "").strip()
-    market_dir = str(payload.get("market_dir") or "").strip() or None
     output = str(payload.get("output") or "").strip()
     if output and Path(output).suffix.lower() != ".xlsx":
         raise ReportError("Output must end in .xlsx.")
-    if input_dir and not Path(input_dir).is_dir():
-        raise ReportError(f"Input folder does not exist: {input_dir}")
+    broker_files = payload.get("broker_files")
+    if broker_files is not None:
+        broker_files = [str(p) for p in broker_files if p]
+    prior_files = payload.get("prior_files")
+    if prior_files is not None:
+        prior_files = [str(p) for p in prior_files if p]
     market_files = {}
     market = payload.get("market")
     if isinstance(market, dict):
@@ -120,10 +131,11 @@ def generate_report(payload):
                 market_files[key] = str(Path(value).expanduser().resolve())
     return build_report(
         holder=holder,
-        input_dir=Path(input_dir) if input_dir else None,
         output=Path(output) if output else None,
-        market_dir=Path(market_dir) if market_dir else None,
+        market_dir=str(payload.get("market_dir") or "").strip() or None,
         market_files=market_files or None,
+        broker_files=broker_files,
+        prior_files=prior_files,
     )
 
 
@@ -134,9 +146,9 @@ class SingleSheetApp(tk.Tk):
         self.geometry("1080x800")
         self.minsize(920, 700)
         self.configure(bg="#f3f6fa")
-        self.state = scan_inputs(BUNDLED_INPUTS)
+        self.state = scan_bundled()
+        self.files = {key: list(value) for key, value in self.state["files"].items()}
         self.holder = tk.StringVar(value=DEFAULT_HOLDER)
-        self.source = tk.StringVar(value=str(BUNDLED_INPUTS))
         self.output = tk.StringVar(value=str(DEFAULT_OUTPUT))
         self.market = {key: tk.StringVar(value=self.state["market"].get(key, "")) for key in MARKET_FILES}
         self.trees = {}
@@ -149,7 +161,7 @@ class SingleSheetApp(tk.Tk):
         self._build()
         self._render_files()
         self._render_maps()
-        self.status.configure(text="Ready — bundled inputs are loaded. Single-sheet mode reads the expanded broker workbooks in the source folder.")
+        self.status.configure(text="Ready — bundled broker files are loaded in the tabs below. Add/remove files there; there is no source folder to set.")
         self.after(100, self._poll)
 
     def _style(self):
@@ -195,12 +207,11 @@ class SingleSheetApp(tk.Tk):
         right.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
 
         ttk.Label(left, text="1  Reporting period & holder", style="Section.TLabel").pack(anchor="w")
-        ttk.Label(left, text="Single-sheet simplified (only mode in this folder).", style="Hint.TLabel", wraplength=465).pack(anchor="w", pady=(7, 2))
+        ttk.Label(left, text="Single-sheet simplified (only mode in this folder). Select input files in section 4 below — there is no source folder.", style="Hint.TLabel", wraplength=465).pack(anchor="w", pady=(7, 2))
         self._path_row(left, "Full holder name", self.holder, None)
-        self._path_row(left, "Source folder", self.source, self._choose_source, readonly=True)
         self._path_row(left, "Output Excel file", self.output, self._choose_output)
         ttk.Label(left, text="Fixed: 31-Mar-2026  |  RBI 30-Mar-2026 ₹94.6543 by default.", style="Hint.TLabel", wraplength=465).pack(anchor="w", pady=(8, 0))
-        ttk.Label(left, text="Single-sheet mode creates one Form 1 Stocks sheet (summary + transaction-wise details + AO:AQ verify formulas). Files are read from the source folder; file selections and mappings are shown for review and are not used to change inputs.", style="Hint.TLabel", wraplength=465).pack(anchor="w", pady=(4, 0))
+        ttk.Label(left, text="The broker workbooks listed in the G&L Sales, ByStatus Holdings and Other/lots tabs are the files read for generation. Use Add/Remove there to change them; bundled files are preloaded.", style="Hint.TLabel", wraplength=465).pack(anchor="w", pady=(4, 0))
 
         ttk.Label(right, text="2  Stock and exchange-rate sources", style="Section.TLabel").pack(anchor="w")
         ttk.Label(right, text="Bundled market workbooks are loaded automatically; overrides are optional. Stock: average low/high. RBI is for FADS; SBI is historical only.", style="Hint.TLabel", wraplength=465).pack(anchor="w", pady=(7, 2))
@@ -221,7 +232,7 @@ class SingleSheetApp(tk.Tk):
         mright.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
 
         ttk.Label(mleft, text="3  Choose source worksheets", style="Section.TLabel").pack(anchor="w")
-        ttk.Label(mleft, text="Tickers are discovered from the broker files in the source folder. A matching stock sheet is selected automatically.", style="Hint.TLabel", wraplength=465).pack(anchor="w", pady=(6, 7))
+        ttk.Label(mleft, text="Tickers are discovered from the broker workbooks selected in section 4. A matching stock sheet is selected automatically.", style="Hint.TLabel", wraplength=465).pack(anchor="w", pady=(6, 7))
         map_frame = ttk.Frame(mleft, style="Card.TFrame")
         map_frame.pack(fill="both", expand=True)
         self.map_canvas = tk.Canvas(map_frame, bg="white", highlightthickness=0)
@@ -237,14 +248,14 @@ class SingleSheetApp(tk.Tk):
         self.refresh_button.pack(anchor="w", pady=(8, 0))
 
         ttk.Label(mright, text="4  Transaction & statement files", style="Section.TLabel").pack(anchor="w")
-        ttk.Label(mright, text="Existing files are preloaded from the source folder; no renaming or reorganization is required. In single-sheet mode these are read automatically.", style="Hint.TLabel", wraplength=465).pack(anchor="w", pady=(6, 7))
+        ttk.Label(mright, text="These selected files are the inputs — there is no source folder. Broker workbooks in the G&L/ByStatus/Other tabs are read for generation; add or remove them here. Prior workbook (optional) only fills column AE.", style="Hint.TLabel", wraplength=465).pack(anchor="w", pady=(6, 7))
         self.notebook = ttk.Notebook(mright)
         self.notebook.pack(fill="both", expand=True)
-        for key, (title, heading) in TABS.items():
+        for key, (title, heading, add_label) in TABS.items():
             tab = ttk.Frame(self.notebook, padding=8)
             self.tab_frames[key] = tab
             self.notebook.add(tab, text=f"{title} (0)")
-            self.trees[key] = self._file_tab(tab, heading)
+            self.trees[key] = self._file_tab(tab, key, heading, add_label)
 
         ttk.Label(main, text="Important: calculation working paper only. Review source completeness, residential status, cost basis and applicable FADS rules with a qualified tax professional before filing.", style="Sub.TLabel", wraplength=1000).pack(anchor="w", pady=(12, 0))
 
@@ -258,13 +269,12 @@ class SingleSheetApp(tk.Tk):
             ttk.Button(row, text="Browse", command=command).pack(side="left")
         return entry
 
-    def _file_tab(self, parent, heading):
+    def _file_tab(self, parent, key, heading, add_label):
         ttk.Label(parent, text=heading, style="Section.TLabel").pack(anchor="w", pady=(0, 6))
         controls = ttk.Frame(parent, style="Card.TFrame")
         controls.pack(fill="x", pady=(0, 6))
-        # Single-sheet mode reads the source folder automatically; selection editing is disabled.
-        ttk.Button(controls, text="Add files", state="disabled").pack(side="left")
-        ttk.Button(controls, text="Remove selected", state="disabled").pack(side="left", padx=6)
+        ttk.Button(controls, text=add_label, command=lambda: self._add_files(key)).pack(side="left")
+        ttk.Button(controls, text="Remove selected", command=lambda: self._remove_files(key)).pack(side="left", padx=6)
         tree_frame = ttk.Frame(parent, style="Card.TFrame")
         tree_frame.pack(fill="both", expand=True)
         tree = ttk.Treeview(tree_frame, columns=("file", "folder"), show="headings", height=7, selectmode="extended")
@@ -278,21 +288,25 @@ class SingleSheetApp(tk.Tk):
         scroll.pack(side="right", fill="y")
         return tree
 
+    def _broker_paths(self):
+        return [p for key in BROKER_TABS for p in self.files[key]]
+
     def _render_files(self):
         for key, tree in self.trees.items():
             for item in tree.get_children():
                 tree.delete(item)
-            for path in self.state["files"][key]:
-                if not tree.exists(str(path)):
-                    tree.insert("", "end", iid=str(path), values=(path.name, str(path.parent)))
-            self.notebook.tab(self.tab_frames[key], text=f"{TABS[key][0]} ({len(self.state['files'][key])})")
+            for path in self.files[key]:
+                path_obj = Path(path)
+                if not tree.exists(path):
+                    tree.insert("", "end", iid=path, values=(path_obj.name, str(path_obj.parent)))
+            self.notebook.tab(self.tab_frames[key], text=f"{TABS[key][0]} ({len(self.files[key])})")
 
     def _render_maps(self):
         for child in self.map_inner.winfo_children():
             child.destroy()
         self.map_rows = []
         if not self.state["tickers"]:
-            ttk.Label(self.map_inner, text="No ticker detected yet. Choose a source folder and refresh.", style="Hint.TLabel").grid(row=0, column=0, columnspan=2, sticky="w", pady=7)
+            ttk.Label(self.map_inner, text="No ticker detected yet. Add broker workbooks in section 4 and refresh.", style="Hint.TLabel").grid(row=0, column=0, columnspan=2, sticky="w", pady=7)
             return
         ttk.Label(self.map_inner, text="Symbol", style="Section.TLabel").grid(row=0, column=0, sticky="w", padx=4, pady=3)
         ttk.Label(self.map_inner, text="Price history sheet", style="Section.TLabel").grid(row=0, column=1, sticky="w", padx=4, pady=3)
@@ -313,32 +327,39 @@ class SingleSheetApp(tk.Tk):
             output[variable.get().strip().upper() or original] = combo.get().strip()
         return output
 
-    def _apply_state(self, state):
-        self.state = state
-        self.source.set(state["source_dir"])
-        for key, variable in self.market.items():
-            variable.set(state["market"].get(key, ""))
-        self._render_files()
-        self._render_maps()
-
     def _refresh(self):
         try:
-            self._apply_state(scan_inputs(self.source.get() or BUNDLED_INPUTS))
+            self.state.update(refresh_mappings(self._broker_paths(), self.market["stock"].get()))
+            self._render_maps()
             self.status.configure(text=f"Found {len(self.state['tickers'])} ticker(s) and {len(self.state['stock_sheets'])} stock worksheet(s).")
         except (OSError, ValueError) as exc:
             self.status.configure(text=str(exc))
             messagebox.showerror("Could not refresh sources", str(exc), parent=self)
 
-    def _choose_source(self):
-        selected = filedialog.askdirectory(title="Choose existing source folder (no restructuring required)", initialdir=self.source.get() or str(BUNDLED_INPUTS), parent=self)
+    def _add_files(self, key):
+        paths = filedialog.askopenfilenames(title=f"Select {TABS[key][0]} files", filetypes=PDF_TYPES if key == "pdf" else EXCEL_TYPES, parent=self)
+        if not paths:
+            return
+        if isinstance(paths, str):
+            paths = self.tk.splitlist(paths)
+        for path in paths:
+            if path and str(path) not in self.files[key]:
+                self.files[key].append(str(Path(path).expanduser().resolve()))
+        self._render_files()
+        if key in BROKER_TABS:
+            self._refresh()
+        self.notebook.select(self.tab_frames[key])
+        self.status.configure(text="Files selected. They are read in place; no copying or renaming is required.")
+
+    def _remove_files(self, key):
+        selected = set(self.trees[key].selection())
         if not selected:
             return
-        try:
-            self._apply_state(scan_inputs(selected))
-            self.status.configure(text="Source folder loaded — existing broker and market files were discovered.")
-        except (OSError, ValueError) as exc:
-            self.status.configure(text=str(exc))
-            messagebox.showerror("Could not load source folder", str(exc), parent=self)
+        self.files[key] = [item for item in self.files[key] if item not in selected]
+        self._render_files()
+        if key in BROKER_TABS:
+            self._refresh()
+        self.status.configure(text="Selected files removed from this run; source files were not changed.")
 
     def _choose_market(self, key):
         selected = filedialog.askopenfilename(title=f"Select {MARKETS[key]}", filetypes=EXCEL_TYPES, parent=self)
@@ -346,9 +367,12 @@ class SingleSheetApp(tk.Tk):
             self.market[key].set(selected)
             if key == "stock":
                 self._refresh()
-            self.status.configure(text=f"{key.upper()} workbook selected. Missing files fall back to the source/bundled market workbooks.")
+            self.status.configure(text=f"{key.upper()} workbook selected. Missing files fall back to the bundled market workbooks.")
 
     def _reset_market(self):
+        for key, filename in MARKET_FILES.items():
+            candidate = BUNDLED_MARKET / filename
+            self.market[key].set(str(candidate) if candidate.is_file() else "")
         self._refresh()
         self.status.configure(text="Bundled stock, RBI and SBI workbooks restored.")
 
@@ -358,8 +382,9 @@ class SingleSheetApp(tk.Tk):
             self.output.set(selected)
 
     def _payload(self):
-        return {"holder": self.holder.get(), "input_dir": self.source.get(), "source_dir": self.source.get(),
-                "market_dir": "", "output": self.output.get(),
+        return {"holder": self.holder.get(), "output": self.output.get(),
+                "broker_files": list(self._broker_paths()),
+                "prior_files": list(self.files["prior"]),
                 "market": {key: var.get() for key, var in self.market.items()},
                 "ticker_sheets": self._mapping()}
 
@@ -367,6 +392,9 @@ class SingleSheetApp(tk.Tk):
         if self.busy:
             return
         payload = self._payload()
+        if not payload["broker_files"]:
+            messagebox.showerror("No broker files selected", "Add broker workbooks in the G&L Sales / ByStatus Holdings / Other tabs (section 4), then generate.", parent=self)
+            return
         output_path = Path(payload["output"]).expanduser() if payload["output"] else None
         if output_path is not None and output_path.suffix.lower() != ".xlsx":
             messagebox.showerror("Output must be .xlsx", "Choose an output path ending in .xlsx.", parent=self)
@@ -377,7 +405,7 @@ class SingleSheetApp(tk.Tk):
         self.busy = True
         self.generate_button.configure(state="disabled")
         self.open_button.configure(state="disabled")
-        self.status.configure(text="Generating workbook from selected sources…")
+        self.status.configure(text="Generating workbook from selected files…")
 
         def worker():
             try:

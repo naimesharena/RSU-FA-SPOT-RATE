@@ -52,12 +52,16 @@ python run_app.py
 ```
 
 …or on Windows double-click **`Run-GUI.bat`**. The GUI has the same
-layout as the previous FADS GUI — (1) holder, source folder and output
-file; (2) stock/RBI/SBI market workbooks with Browse and Reset; (3)
-ticker-to-stock-sheet mapping discovered from the source folder; (4)
+layout as the previous FADS GUI — (1) holder and output file; (2)
+stock/RBI/SBI market workbooks with Browse and Reset; (3)
+ticker-to-stock-sheet mapping discovered from the selected files; (4)
 transaction file tabs (G&L Sales, ByStatus Holdings, PDF Statements,
-Prior workbook, Other/lots) — but only the single-sheet mode. Click
-**Generate new Excel working file** at the bottom. Do not double-click
+Prior workbook, Other/lots) — but only the single-sheet mode. There is
+**no source-folder field**: the files listed in the tabs are the inputs.
+The bundled broker workbooks are preloaded; use **Add/Remove** in the
+tabs to change the selection, and the report is generated from exactly
+the selected broker workbooks. Click **Generate new Excel working file**
+at the bottom. Do not double-click
 `code/build_report.py` expecting a window: it is the command-line
 generator, so the terminal opens and closes at once. To generate from
 the CLI in a terminal that stays open, open a terminal yourself and run
