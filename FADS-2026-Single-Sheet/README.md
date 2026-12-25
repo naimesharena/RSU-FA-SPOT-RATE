@@ -16,6 +16,7 @@ folder in this repository.
 - **Stock data (required):** `inputs/market/US_Stock_History.xlsx` — daily low/high/close per ticker
 - **Exchange data (required):** `inputs/market/RBI_USD.xlsx` (RBI reference rates),
   `inputs/market/SBI_TT_BUY_USD.xlsx` (SBI TT BUY, historical columns)
+- **Windows launchers:** `Run-Report.bat` (generate, window stays open), `Run-GUI.bat` (open the previous GUI in Single-sheet mode)
 - **Output:** `output/FADS_2026_Single_Sheet_Report.xlsx`
 - **Verification:** `tests/test_single_sheet.py`
 
@@ -43,7 +44,15 @@ sheet into `inputs/previous/` and re-run.)
 
 ## Run
 
-From this folder:
+**Windows (double-click):** do not double-click `code/build_report.py` —
+it is a command-line script, so the terminal opens and closes at once.
+Instead double-click **`Run-GUI.bat`** in this folder to open the GUI
+window (Single-sheet mode), or **`Run-Report.bat`** to generate the
+report in a terminal window that stays open so you can read the result.
+(`Run-GUI.bat` needs the sibling `FADS-2026/` folder, as in the repository;
+`Run-Report.bat` works with this folder alone.)
+
+From a terminal in this folder:
 
 ```bash
 python -m pip install -r code/requirements.txt
